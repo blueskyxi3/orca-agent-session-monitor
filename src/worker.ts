@@ -145,7 +145,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       const target = await monitor.target(input.id)
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
-        orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused)
+        orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
+        async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened)
       return ok ? { ok: true, openedAt: Date.now() } : { ok: false, reason: NO_TARGET }
     } catch (error) {
       return { ok: false, reason: diagnosticReason(error) }

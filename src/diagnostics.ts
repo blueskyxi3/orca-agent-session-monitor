@@ -2,6 +2,9 @@
 export function diagnosticReason(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
   switch (code) {
+    case 'selector_not_found': case 'repo_not_found': return 'Orca 未找到目标工作区，请检查工作区是否仍存在'
+    case 'folder_open_failed': return '当前 Orca 无法打开文件夹工作区，请检查桌面版本及工作区权限'
+    case 'activation_unconfirmed': return 'Orca 未确认目标会话已在前台打开，请检查当前页签'
     case 'timeout': case 'runtime_timeout': return 'Orca 响应超时，等待后台重试'
     case 'runtime_unavailable': case 'cli_not_found': case 'spawn_failed': case 'ENOENT':
       return '无法连接 Orca，检查本机 Orca 是否运行且 CLI 可用'

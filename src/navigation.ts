@@ -36,8 +36,8 @@ export function targetsFor(observation: Observation): Map<string, Target> {
 }
 
 export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: string, id: string) => Promise<unknown>,
-  focus: (id: string) => Promise<boolean>): Promise<boolean> {
-  if (target.structuredWorkspace && target.sessionId) return openStructuredChat(target.sessionId, target.structuredWorkspace)
+  focus: (id: string) => Promise<boolean>, openFolder?: (workspaceId: string) => Promise<boolean>): Promise<boolean> {
+  if (target.structuredWorkspace && target.sessionId) return openStructuredChat(target.sessionId, target.structuredWorkspace, undefined, openFolder)
   if (target.botId && target.sessionId) {
     const result = await openChat(target.botId, target.sessionId) as JsonObject | null
     return result?.sessionId === target.sessionId && result.focused === true

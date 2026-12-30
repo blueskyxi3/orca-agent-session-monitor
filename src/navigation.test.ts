@@ -111,3 +111,38 @@ test('released Worker requires matching dispatch identity, host and chat workspa
   assert.equal(target('structured:child', 'project', 'remote'), undefined)
   assert.equal(target(''), undefined)
 })
+
+test('folder chat opens its desktop workspace once and waits for both workspace and tab', async () => {
+  const folder = 'folder:direct'
+  let reads = 0
+  const calls: string[] = []
+  const ok = await openStructuredChat('direct', folder, async (method, params) => {
+    if (method === 'agentSession.reveal') return { ok: true, sessionId: 'direct', workspaceId: folder }
+    if (method === 'worktree.ps') return { worktrees: [{ worktreeId: ++reads === 1 ? 'old' : folder, isActive: true }] }
+    assert.equal(params.worktree, folder)
+    if (method === 'session.tabs.activate') calls.push(params.tabId)
+    else assert.equal(method, 'session.tabs.list')
+    return { activeTabId: 'right', tabs: [
+      { type: 'agent-session', id: 'other', sessionId: 'other' },
+      { type: 'agent-session', id: 'right', sessionId: 'direct' },
+    ] }
+  }, async id => { calls.push(id); return true })
+  assert.equal(ok, true)
+  assert.deepEqual(calls, [folder, 'right'])
+  assert.equal(reads, 2)
+})
+
+test('folder navigation refuses stale targets and reports desktop denial without switching tabs', async () => {
+  const folder = 'folder:direct'
+  let opened = 0
+  const run = (id: string) => openStructuredChat('direct', folder, async method => {
+    if (method === 'agentSession.reveal') return { ok: true, sessionId: 'direct', workspaceId: folder }
+    assert.equal(method, 'session.tabs.list')
+    return { tabs: [{ type: 'agent-session', id: 'tab', sessionId: id }] }
+  }, async () => { opened++; return false })
+  assert.equal(await run('other'), false)
+  assert.equal(opened, 0)
+  await assert.rejects(run('direct'), (error: unknown) => diagnosticReason(error).includes('文件夹工作区'))
+  assert.equal(opened, 1)
+  assert.equal(diagnosticReason({ code: 'selector_not_found', message: 'private' }), 'Orca 未找到目标工作区，请检查工作区是否仍存在')
+})

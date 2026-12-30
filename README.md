@@ -13,7 +13,7 @@ Orca 1.4.326+ 的本机会话监控面板。按 Bot 或项目查看 Session 和�
 
 ## 安装
 
-见 [安装说明](INSTALL.md)。本仓库为 v0.6.3 源码快照，已去除本地验收记录并替换测试中的会话标识。
+见 [安装说明](INSTALL.md)。本仓库为 v0.6.4 源码快照，已去除本地验收记录并替换测试中的会话标识。
 
 ## 本地开发
 
@@ -29,6 +29,6 @@ node --experimental-strip-types tests/live-smoke.mjs
 
 浏览器测试默认使用 macOS 的 Google Chrome，可用 `MONITOR_CHROME` 指定兼容的 Chromium 可执行文件。实机读取测试需要本机 Orca 正在运行，只输出汇总。插件本身无需构建。要在 Orca 当前配置中安装时，运行 `orca plugin install . --json` 并核对它返回的可信 Worker 指纹。安装后在右侧活动栏打开，或运行 `orca plugin open local.agent-session-monitor --panel monitor --json`。
 
-本机 Orca 1.4.326 仅提供右侧插件面板贡献点。可信 Worker 读取本机 Orca CLI、Bot 头像文件和安装包中的 mascot WebP。上传图片按已知 Bot ID、配置版本和文件属性更新缓存。图片缺失时显示 Orca 的旧版 emoji 或名称首字符。头像适配在 macOS 验证，其他平台以及宿主打包路径变化时可回退为首字符。新增的 `workspace:write` 只调用官方 `terminal.focus`，当前插件 API 没有独立的终端聚焦权限。Bot 会话使用 Orca CLI 按已知 Bot 和 Session ID 定位。本机项目聊天、未列入 Bot 聊天列表的本地 Agent 聊天和结构化 Worker 聊天由可信 Worker 使用本地 Unix socket 调用 Orca 运行时，按本机记录核对会话 ID、工作区与页签。已释放的 Worker 可通过派工记录中的结构化会话 ID 定位。v0.6.1 升级后首次刷新会重建派工缓存。此接口未在插件 SDK 中承诺长期兼容。
+本机 Orca 1.4.326 仅提供右侧插件面板贡献点。可信 Worker 读取本机 Orca CLI、Bot 头像文件和安装包中的 mascot WebP。上传图片按已知 Bot ID、配置版本和文件属性更新缓存。图片缺失时显示 Orca 的旧版 emoji 或名称首字符。头像适配在 macOS 验证，其他平台以及宿主打包路径变化时可回退为首字符。`workspace:write` 用于调用 `terminal.focus` 聚焦终端和 `workspace.open` 打开直接文件夹工作区。Bot 会话使用 Orca CLI 按已知 Bot 和 Session ID 定位。本机项目聊天、未列入 Bot 聊天列表的本地 Agent 聊天和结构化 Worker 聊天由可信 Worker 使用本地 Unix socket 调用 Orca 运行时，按本机记录核对会话 ID、工作区与页签。已释放的 Worker 可通过派工记录中的结构化会话 ID 定位。v0.6.1 升级后首次刷新会重建派工缓存。此接口未在插件 SDK 中承诺长期兼容。
 
 Orca 是历史状态的来源。已结束的任务显示最近 7 天的可见记录，受本机 CLI 可见性及宿主保留策略约束。面板布局、样式、SVG 图标、时间格式及采集与 Worker 谱系逻辑复用自 [Running Thread Board v0.5.7](https://github.com/iamroma/orca-running-thread-board/tree/v0.5.7)，许可见 [LICENSE](LICENSE)。

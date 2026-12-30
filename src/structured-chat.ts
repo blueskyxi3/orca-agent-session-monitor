@@ -31,7 +31,7 @@ function localRuntime(): Call {
     const stream = createConnection(endpoint)
     let data = ''
     stream.setEncoding('utf8')
-    stream.setTimeout(4000, () => stream.destroy(new Error('timeout')))
+    stream.setTimeout(4000, () => stream.destroy(Object.assign(new Error('timeout'), { code: 'runtime_timeout' })))
     stream.on('error', reject)
     stream.on('close', () => reject(new Error('closed')))
     stream.on('connect', () => stream.write(JSON.stringify({ id, method, params, authToken: meta.authToken }) + '\n'))
@@ -42,9 +42,10 @@ function localRuntime(): Call {
       stream.destroy()
       try {
         const reply = JSON.parse(data)
-        if (reply.id !== id || !reply.ok || reply._meta?.runtimeId !== meta.runtimeId) throw new Error()
+        if (reply.id !== id || reply._meta?.runtimeId !== meta.runtimeId) throw new Error()
+        if (!reply.ok) return reject(Object.assign(new Error('RPC failed'), { code: reply.error?.code }))
         resolve(reply.result)
-      } catch { reject(new Error('invalid reply')) }
+      } catch { reject(Object.assign(new Error('invalid reply'), { code: 'bad_output' })) }
     })
   })
 }
@@ -63,21 +64,29 @@ export async function showMonitor(fallback: () => Promise<void>): Promise<void> 
   await call('plugins.open', { pluginKey: 'local.agent-session-monitor', panelId: 'monitor' })
 }
 
-export async function openStructuredChat(sessionId: string, workspaceId: string, call = localRuntime()): Promise<boolean> {
+export async function openStructuredChat(sessionId: string, workspaceId: string, call = localRuntime(),
+  openFolder?: (workspaceId: string) => Promise<boolean>): Promise<boolean> {
   const chat = await call('agentSession.reveal', { sessionId })
   if (!chat.ok || chat.readable === false || chat.sessionId !== sessionId || chat.workspaceId !== workspaceId) return false
-  const worktree = 'id:' + workspaceId
+  const folder = workspaceId.startsWith('folder:')
+  const worktree = folder ? workspaceId : 'id:' + workspaceId
   const list = () => call('session.tabs.list', { worktree })
   const tab = asArray<JsonObject>((await list()).tabs).find(t => t.type === 'agent-session' && t.sessionId === sessionId)
   if (!tab?.id) return false
-  const activated = await call('worktree.activate', { worktree, navigation: 'host' })
-  if (!activated.activated || activated.worktreeId !== workspaceId) return false
+  if (folder) {
+    // Only the desktop can show a folder. Activating its tab alone leaves the old workspace visible.
+    if (!openFolder || !await openFolder(workspaceId)) throw Object.assign(new Error(), { code: 'folder_open_failed' })
+  } else {
+    const activated = await call('worktree.activate', { worktree, navigation: 'host' })
+    if (!activated.activated || activated.worktreeId !== workspaceId) return false
+  }
   // Desktop adoption is asynchronous. Never repeat a focus request while waiting for evidence.
   await call('session.tabs.activate', { worktree, tabId: tab.id, navigation: 'host', intent: 'user' })
   for (const ms of [0, 80, 180, 350]) {
     if (ms) await delay(ms)
     const state = await list()
-    if (state.activeTabId === tab.id && asArray<JsonObject>(state.tabs).some(t => t.id === tab.id && t.sessionId === sessionId)) return true
+    if (state.activeTabId === tab.id && asArray<JsonObject>(state.tabs).some(t => t.id === tab.id && t.sessionId === sessionId)
+      && (!folder || await currentWorkspace(call) === workspaceId)) return true
   }
-  return false
+  throw Object.assign(new Error(), { code: 'activation_unconfirmed' })
 }
