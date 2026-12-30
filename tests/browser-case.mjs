@@ -24,7 +24,7 @@ async function exercise() {
   }
   const cached = { generatedAt: at, roots: [bot] }
   localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
-  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', range: 1, expanded: {}, since: at - 1000 }))
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', range: 1, expanded: { 'bot:b': true, 'session:parent': true, 'worker:child': true }, since: at - 1000 }))
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 20
   const ctx = canvas.getContext('2d')
@@ -63,7 +63,7 @@ async function exercise() {
   const tile = () => getComputedStyle(byId('bot:b').querySelector('.avatar'))
   check(tile().backgroundColor === 'rgb(179, 219, 244)' && tile().backgroundImage === 'none', 'wrong default mascot background')
   check(byId('session:parent').dataset.context === 'true', 'old ancestor should be context only')
-  filter('done').click()
+  filter('done').click(); document.querySelector('#fold-all').click()
   document.querySelector('#unread').click()
   check(byId('session:gone') && !byId('session:parent'), 'unread filter')
   document.querySelector('#read-all').click()
@@ -223,6 +223,48 @@ async function exercise() {
   check(!search.value && byId('session:s20'), 'Escape must clear search')
   document.querySelector('#search-toggle').click()
   check(byId('session:s20'), 'closing search did not clear the query')
+  panel.stop()
+
+  // Host flags are global. No plugin-only completion action may mutate them.
+  document.body.innerHTML = initialMarkup
+  const spaces = Array.from({ length: 101 }, (_, i) => ({
+    id: 'workspace:' + i, name: 'Inbox ' + i, project: 'Atlas', canOpen: true, kind: 'folder',
+  }))
+  const withUnread = { ...cached, workspaceUnread: { rows: spaces, partial: false } }
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', since: at - 1000 }))
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(withUnread))
+  boardRead = Promise.resolve(packet({ ok: true, snapshot: withUnread }))
+  panel = start()
+  await tick()
+  const badge = () => filter('workspaces').querySelector('.tile-num span').textContent
+  check(!byId('session:s0') && badge() === '99+', 'recent defaults collapsed or cap missing')
+  filter('working').click()
+  check(byId('session:s0'), 'running defaults expanded')
+  filter('waiting').click()
+  check(byId('worker:grandchild'), 'action defaults expanded')
+  filter('pending').click()
+  check(!byId('worker:child'), 'pending defaults collapsed')
+  filter('done').click()
+  check(!byId('session:gone'), 'completed defaults collapsed')
+  const prior = opened.length
+  document.querySelector('#read-all').click()
+  check(badge() === '99+' && opened.length === prior, 'plugin completion action reached host')
+  document.querySelector('#search-toggle').click()
+  const q = document.querySelector('#search-query')
+  q.value = 'missing'
+  q.dispatchEvent(new Event('input'))
+  const agent = document.querySelector('#search-agent')
+  agent.add(new Option('No match','unknown'))
+  agent.value = 'unknown'
+  agent.dispatchEvent(new Event('change'))
+  check(badge() === '99+', 'search or agent filter changed global badge')
+  filter('workspaces').click()
+  check(document.querySelectorAll('.workspace-row').length === 101 && document.querySelector('#scope-note').textContent.includes('Dock'), 'workspace scope')
+  document.querySelector('.workspace-row').click()
+  await tick()
+  check(opened.at(-1) === 'workspace:0', 'workspace target')
+  filter('recent').click()
+  check(q.value === 'missing', 'workspace view reset search')
   panel.stop()
 
   // Replay a slow navigation with a refresh arriving before the host hides the panel.

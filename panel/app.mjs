@@ -122,6 +122,7 @@ export function startPanel(document, {
   const cached = read(storage, SNAPSHOT_KEY)
   let snapshot = Array.isArray(cached?.roots) && cached.generatedAt > 0 ? cached : null
   const plugin = document.defaultView?.orca?.plugin
+  const expansion = Object.assign(Object.create(null), saved?.expansion)
   const dependencies = get('dependencies')
   let otherExpanded = Object.assign(Object.create(null), saved?.otherExpanded)
   let otherScroll = saved?.otherScroll ?? 0
@@ -155,7 +156,7 @@ export function startPanel(document, {
     for (const id of Object.keys(view.seen)) {
       if (view.seen[id] < now() - 7 * 86_400_000) delete view.seen[id]
     }
-    write(storage, VIEW_KEY, { ...view, otherExpanded, otherScroll })
+    write(storage, VIEW_KEY, { ...view, expansion, otherExpanded, otherScroll })
   }
 
   function toast(message) {
@@ -181,6 +182,7 @@ export function startPanel(document, {
       }
       const result = await request('board.open', { id: node.id })
       if (disposed) return
+      if (result?.ok && node.kind === 'workspace') return
       if (result?.ok && result.workspaceOnly) {
         toast(t('已打开工作区，请在其中选择聊天。', 'Workspace opened. Select the chat there.'))
         return
@@ -209,7 +211,7 @@ export function startPanel(document, {
 
   function drainOpen() {
     if (!queuedOpen || opening || disposed || document.hidden) return
-    const next = cards.get(queuedOpen.id)?.node
+    const next = queuedOpen.kind === 'workspace' ? workspaceCards.get(queuedOpen.id)?.node : cards.get(queuedOpen.id)?.node
     queuedOpen = undefined
     if (next) void open(next)
   }
@@ -396,6 +398,40 @@ export function startPanel(document, {
     }
   }
 
+  const workspaceCards = new Map()
+  function renderWorkspaces(data) {
+    const container = get('workspace-list')
+    const ids = new Set()
+    let cursor = container.firstChild
+    for (const row of data?.rows ?? []) {
+      ids.add(row.id)
+      let card = workspaceCards.get(row.id)
+      if (!card) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'row workspace-row'
+        button.innerHTML = '<span class="ico">' + SVG.folder + '</span><span class="label"><span class="name"></span><span class="details"></span></span>'
+        card = { button }
+        button.addEventListener('click', () => void open(card.node))
+        workspaceCards.set(row.id, card)
+      }
+      const { button } = card
+      card.node = { id: row.id, kind: 'workspace', canView: row.canOpen }
+      button.disabled = !row.canOpen
+      button.title = row.canOpen ? t('打开工作区，Orca 可能将其标为已读', 'Opening may mark this workspace read in Orca')
+        : t('多个主机存在相同 ID，无法安全定位', 'Ambiguous workspace across hosts')
+      text(button.querySelector('.name'), row.name)
+      const kind = row.kind === 'git' ? 'Git' : row.kind === 'thread' ? t('线程', 'Thread') : t('文件夹', 'Folder')
+      text(button.querySelector('.details'), [kind, row.project].filter(Boolean).join(' · '))
+      if (button !== cursor) container.insertBefore(button, cursor)
+      cursor = button.nextSibling
+    }
+    for (const [id, card] of workspaceCards) if (!ids.has(id)) {
+      card.button.remove()
+      workspaceCards.delete(id)
+    }
+  }
+
   function render() {
     dependencies.hidden = !snapshot || view.filter !== 'working'
     dependencies.setAttribute('aria-pressed', String(Boolean(view.tree)))
@@ -410,7 +446,20 @@ export function startPanel(document, {
     for (const id of ['filters', 'search-toggle', 'fold-all']) get(id).hidden = !snapshot
     get('recent').hidden = !snapshot || view.filter !== 'recent'
     get('range').hidden = get('recent').hidden || view.mode === 'opened'
-    const buttonLabels = [['最近', 'Recent'], ['等你处理', 'Needs you'], ['运行中', 'Running'], ['等待中', 'Waiting'], ['已完成', 'Done']]
+    const spaces = view.filter === 'workspaces'
+    const data = failed ? undefined : snapshot?.workspaceUnread
+    scroller.hidden = spaces
+    get('workspace-list').hidden = !spaces
+    get('search-toggle').hidden = get('fold-all').hidden = !snapshot || spaces
+    const note = get('scope-note')
+    note.hidden = !spaces && view.filter !== 'done'
+    const scope = t('仅统计本机工作区，独立于 Dock 开关。侧栏可见范围和线程可能不同，未含浮动终端。打开时 Orca 可能标为已读。', 'Local workspaces only. Dock settings, visibility, threads and floating terminals may differ. Opening may mark a workspace read.')
+    const total = data?.rows.length
+    const summary = !data ? t('工作区未读暂不可用。', 'Workspace unread unavailable.') :
+      t('未读工作区 ' + total, total + ' unread workspaces') + (data.partial ? t('（数据不完整）', ' (partial)') : '')
+    text(note, spaces ? summary + ' · ' + scope : t('完成后未查看仅记录在插件中，不修改 Orca 未读。', 'Unseen after completion is local to this plugin. Orca unread is unchanged.'))
+    if (spaces) renderWorkspaces(data)
+    const buttonLabels = [['最近', 'Recent'], ['未读', 'Unread'], ['等你处理', 'Needs you'], ['运行中', 'Running'], ['等待中', 'Waiting'], ['已完成', 'Done']]
     const rangeLabels = [['1 小时', '1 hour'], ['今天', 'Today'], ['昨天起', '2 days'], ['7 天', '7 days']]
     const modeLabels = [['最近活跃', 'Recently active'], ['最近打开', 'Recently opened']]
     function controls(buttons, labels, key, selected) {
@@ -427,26 +476,29 @@ export function startPanel(document, {
     const subtitles = {
       recent: last ? fmtFinished(last, stamp, t) : '',
       waiting: since ? t('最久 ', 'up to ') + fmtWait(stamp - since) : '',
-      done: unread.length ? t('未读 ' + unread.length, unread.length + ' unread') : '',
+      workspaces: !data ? t('不可用', 'N/A') : data.partial ? t('部分', 'Partial') : t('本机', 'Local'),
+      done: unread.length ? t('未查看 ' + unread.length, unread.length + ' unseen') : '',
     }
     filters.forEach((button, i) => {
       const filter = button.dataset.filter
       const active = view.filter === filter
-      const count = counts[filter]
-      button.disabled = !count && !active && filter !== 'recent'
+      const count = filter === 'workspaces' ? total : counts[filter]
+      button.disabled = !count && !active && filter !== 'recent' && filter !== 'workspaces'
       button.classList.toggle('is-active', active)
       button.classList.toggle('has-value', count > 0)
       button.setAttribute('aria-pressed', String(active))
       button.title = active ? t('再点一次显示全部任务', 'Click again to show all tasks') : t(...buttonLabels[i])
-      button.querySelector('.tile-num').classList.toggle('is-long', count > 999)
-      text(button.querySelector('.tile-num span'), String(count))
+      if (filter === 'workspaces') button.title = summary + ' · ' + scope
+      if (filter === 'done') button.title += t(' · 完成后未查看 ' + unread.length + '（仅插件）', ' · Unseen after completion: ' + unread.length + ' (plugin only)')
+      button.querySelector('.tile-num').classList.toggle('is-long', count > 999 || (filter === 'workspaces' && count > 99))
+      text(button.querySelector('.tile-num span'), filter === 'workspaces' ? (!data ? '—' : total > 99 ? '99+' : String(total)) : String(count))
       text(button.querySelector('.tile-label'), t(...buttonLabels[i]))
       const sub = button.querySelector('.tile-sub')
       sub.hidden = !subtitles[filter]
       text(sub, subtitles[filter] || '')
     })
     const today = snapshot?.stats?.today
-    get('today').hidden = !today
+    get('today').hidden = !today || spaces
     if (today) {
       const least = today.partial ? '≥' : ''
       const sec = today.workerMedianSec
@@ -466,12 +518,12 @@ export function startPanel(document, {
     get('unread').hidden = !view.unreadOnly && !unread.length
     get('unread').classList.toggle('is-active', view.unreadOnly)
     get('unread').setAttribute('aria-pressed', String(view.unreadOnly))
-    text(get('unread').querySelector('span'), t('只看未读', 'Unread only'))
+    text(get('unread').querySelector('span'), t('完成后未查看', 'Unseen after completion'))
     text(get('unread').querySelector('b'), String(unread.length))
     get('read-all').hidden = !unread.length
-    get('read-all').innerHTML = SVG.checks + t('全部标为已读', 'Mark all read')
+    get('read-all').innerHTML = SVG.checks + t('标为已查看', 'Mark viewed')
     const dark = root.dataset.theme === 'dark'
-    const showSearch = view.search
+    const showSearch = view.search && !spaces
     const anyExpanded = rows.some(row => row.expanded)
     function action(id, label, content) {
       const button = get(id)
@@ -512,6 +564,7 @@ export function startPanel(document, {
     get('updated').hidden = !snapshot
     text(get('updated'), snapshot ? (failed ? t('保留上次快照 ', 'Last snapshot ') : t('数据更新于 ', 'Updated at ')) + new Date(snapshot.generatedAt).toLocaleTimeString(t('zh-CN', 'en')) : '')
 
+    if (spaces) return
     const top = scroller.scrollTop
     const hasViewport = scroller.clientHeight > 0
     const focused = document.activeElement
@@ -598,7 +651,12 @@ export function startPanel(document, {
   }
   for (const button of filters) button.addEventListener('click', () => {
     if (view.tree) switchView()
-    change(() => { view.unreadOnly = false; view.filter = view.filter === button.dataset.filter ? 'all' : button.dataset.filter })
+    change(() => {
+      expansion[view.filter] = view.expanded
+      view.unreadOnly = false
+      view.filter = view.filter === button.dataset.filter ? 'all' : button.dataset.filter
+      view.expanded = Object.assign(Object.create(null), expansion[view.filter])
+    })
   })
   for (const button of ranges) button.addEventListener('click', () => change(() => { view.range = button.dataset.range }))
   for (const button of modes) button.addEventListener('click', () => change(() => { view.mode = button.dataset.mode }))
@@ -636,7 +694,7 @@ export function startPanel(document, {
   get('fold-all').addEventListener('click', () => change(() => {
     const roots = snapshot?.roots ?? []
     const fold = project(roots, view, now()).rows.some(row => row.expanded)
-    for (const row of project(roots, { ...view, expanded: {} }, now()).rows) {
+    for (const row of project(roots, { ...view, expanded: {}, expandAll: true }, now()).rows) {
       if (row.expandable) view.expanded[row.node.id] = !fold
     }
   }))

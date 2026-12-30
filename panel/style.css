@@ -149,7 +149,7 @@ html:not([data-theme]) body { visibility: hidden; }
 .p-iconbtn:focus-visible { outline: 1px solid color-mix(in srgb, #3b82f6 70%, transparent); outline-offset: 1px; }
 .p-lang { font: inherit; font-size: 11px; font-weight: 650; line-height: 1; }
 .p-iconbtn svg { width: 16px; height: 16px; display: block; }
-.p-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.p-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
 .tile {
   --tile-c: #94a3b8;
   min-width: 0;
@@ -580,3 +580,16 @@ html[lang="en"] .tile-label { font-size: 10px; letter-spacing: -.02em; }
 .dependency .identity { color: var(--rtb-muted-strong); font: 400 11px/1.4 var(--rtb-font); overflow-wrap: anywhere; }
 .dependency .row { padding-block: 8px; }
 .dependency .sub { margin-top: 2px; }
+
+.tile.t-workspaces { --tile-c: #8b76ec; }
+.scope-note { color: var(--rtb-muted-strong); font-size: 11px; line-height: 1.5; }
+.workspace-row:hover:not(:disabled) { background: color-mix(in srgb, var(--rtb-fg) 8%, transparent); }
+.workspace-row { border: 0; flex: none; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; cursor: pointer; }
+.workspace-row:disabled { cursor: default; opacity: .65; }
+.workspace-row .details { display: block; font-size: 11px; color: var(--rtb-muted); }
+@media (max-width: 335px) {
+  .p-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 400px) {
+  html[lang="en"] .p-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

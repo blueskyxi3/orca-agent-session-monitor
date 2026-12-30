@@ -67,3 +67,23 @@ const folded = run(true, chain, { expanded: { [a1.id]: false } })
 assert.equal(get(folded, 'worker:C1'), undefined)
 assert.equal(get(folded, 'worker:D1').level, 1)
 assert.deepEqual(folded.counts, projected.counts)
+
+for (const [filter, status, open] of [
+  ['recent', 'working', false], ['pending', 'queued', false], ['done', 'done', false],
+  ['waiting', 'waiting', true], ['working', 'working', true],
+]) {
+  const group = row('bot:group', [row('session:old', [], { status, recencyAt: 2 }), row('session:new', [], { status, recencyAt: 5 })])
+  const render = (expanded = {}) => project([group], { filter, range: 'hour', expanded }, 10).rows
+  assert.equal(render()[0].expanded, open, filter)
+  assert.deepEqual(render({ [group.id]: true }).slice(1).map(x => x.node.id), ['session:new', 'session:old'])
+  group.children[0].recencyAt = 8
+  assert.equal(render({ [group.id]: true })[1].node.id, 'session:old')
+}
+const ordered = run(true, [row('bot:first', [row('session:first', [], { recencyAt: 1 }), row('session:last', [], { recencyAt: 5 })]),
+  row('bot:middle', [row('session:middle', [], { recencyAt: 3 })])])
+assert.deepEqual(ordered.rows.map(item => item.node.id), ['session:last', 'session:middle', 'session:first'])
+const ownOrder = run(false, [row('bot:times', [
+  row('session:older', [worker('busy', [], { recencyAt: 900 })], { recencyAt: 10 }),
+  row('session:newer', [], { recencyAt: 20 }),
+])])
+assert.equal(ownOrder.rows[1].node.id, 'session:newer')

@@ -32,7 +32,9 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
         }
       }
       const next = buildSnapshot(buildBoard(observation, at, memory, await handoffs?.()), at)
+      next.workspaceUnread = observation.unreadIndex?.summary
       targets = targetsFor(observation)
+      for (const [id, workspace] of observation.unreadIndex?.targets ?? []) targets.set(id, { structuredWorkspace: workspace })
       const pictures = await avatars.scan(new Set(observation.bots.map(bot => bot.id)))
       for (const node of next.roots) {
         if (node.kind === 'bot') node.avatar = pictures.get(node.id.slice(4))
@@ -144,9 +146,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     })
   })
   orca.panels.handle('board.open', async input => {
-    if (typeof input?.id !== 'string' || !/^(?:session|worker):[\w:.-]{1,240}$/.test(input.id)) return { ok: false, reason: NO_TARGET }
+    if (typeof input?.id !== 'string' || !/^(?:session|worker|workspace):[\w:.-]{1,240}$/.test(input.id)) return { ok: false, reason: NO_TARGET }
     try {
       const target = await monitor.target(input.id)
+      if (input.id.startsWith('workspace:')) {
+        const workspaceId = target?.structuredWorkspace
+        if (!workspaceId || !orca.host.has('workspace.open')) return { ok: false, reason: NO_TARGET }
+        const { opened } = await orca.host.call('workspace.open', { workspaceId })
+        return { ok: opened }
+      }
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
         orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
         async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened)

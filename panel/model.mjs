@@ -1,4 +1,4 @@
-export const FILTERS = ['recent', 'waiting', 'working', 'pending', 'done']
+export const FILTERS = ['recent', 'workspaces', 'waiting', 'working', 'pending', 'done']
 export const RANGES = ['hour', 'today', 'yesterday', 'week']
 
 export function rangeStart(range, now) {
@@ -28,7 +28,8 @@ export function applyDelta(snapshot, delta) {
     if (original && next.every((node, i) => node === original.children[i])) return original
     return { ...row, children: next }
   }
-  return { generatedAt: delta.generatedAt, stats: delta.stats, roots: delta.roots.map(read) }
+  return { workspaceUnread: delta.workspaceUnread === undefined ? snapshot.workspaceUnread : delta.workspaceUnread ?? undefined,
+    generatedAt: delta.generatedAt, stats: delta.stats, roots: delta.roots.map(read) }
 }
 
 function isTask(node) {
@@ -43,7 +44,7 @@ function activity(node) {
 export function project(roots, view, now) {
   const counts = { recent: 0, waiting: 0, working: 0, pending: 0, done: 0 }
   const ids = new Set()
-  const opened = view.mode === 'opened'
+  const opened = view.filter === 'recent' && view.mode === 'opened'
   const cutoff = opened ? now - 12 * 3_600_000
     : typeof view.range === 'number' ? now - view.range * 3_600_000 : rangeStart(view.range, now)
   const query = view.query?.trim().toLowerCase()
@@ -53,7 +54,9 @@ export function project(roots, view, now) {
   let since = 0
   let hits = 0
   const recent = view.filter === 'recent'
-  const sort = list => recent ? list.sort((a, b) => b.newest - a.newest || a.node.id.localeCompare(b.node.id)) : list
+  // A sibling's own update orders it. Groups and context-only ancestors follow their newest visible task.
+  const orderAt = item => item.match ? activity(item.node) : item.newest
+  const sort = list => list.sort((a, b) => orderAt(b) - orderAt(a) || (recent ? a.node.id.localeCompare(b.node.id) : 0))
 
   const items = new Map()
   function visit(node, ancestorMatches = false, parent = null) {
@@ -91,7 +94,7 @@ export function project(roots, view, now) {
     }
     if (node.kind === 'session') running.delete(node.id.slice('session:'.length))
     if (node.sessionKey) running.delete(node.sessionKey)
-    const item = { node, parent, match, children, newest: match ? at : 0, running, activeChildren: running.size }
+    const item = { node, parent, match, children, newest: match ? activity(node) : 0, running, activeChildren: running.size }
     items.set(node.id, item)
     return item
   }
@@ -127,17 +130,17 @@ export function project(roots, view, now) {
   const rows = []
   function flatten(item, level, caller) {
     const node = item.node
-    if (tree && (!isTask(node) || node.id.startsWith('session:unknown-'))) {
-      item.shown.forEach(child => flatten(child, level, caller))
-      return
-    }
     const group = items.get(item.parent)?.node
     const bot = tree && group?.kind === 'bot' ? group : undefined
     const expandable = item.shown.length > 0
-    const expanded = expandable && view.expanded[item.node.id] !== false
+    const defaultOpen = view.expandAll || !['recent', 'pending', 'done'].includes(view.filter)
+    const expanded = expandable && (view.expanded[item.node.id] ?? defaultOpen)
     rows.push({ node, bot, caller, level, match: item.match, expandable, expanded, activeChildren: item.activeChildren })
     if (expanded) item.shown.forEach(child => flatten(child, level + 1, tree ? { name: node.name, identity: bot?.name ?? node.agent } : undefined))
   }
-  sort(groups.filter(visible)).forEach(root => flatten(root, 0))
+  // In tree view the Bot/project wrappers are invisible. Sort all actual roots together.
+  const rootsOf = item => tree && (!isTask(item.node) || item.node.id.startsWith('session:unknown-'))
+    ? item.shown.flatMap(rootsOf) : [item]
+  sort(groups.filter(visible).flatMap(rootsOf)).forEach(root => flatten(root, 0))
   return { rows, ids, counts, agents, unread, last, since, hits }
 }
