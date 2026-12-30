@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>会话监控</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="rtb">
+    <header class="p-head">
+      <div class="p-title-row">
+        <span class="p-activity" aria-hidden="true"></span>
+        <span class="p-title"></span>
+        <span class="p-version">v0.6.3</span>
+        <span class="p-count">正在读取…</span>
+        <span class="p-spacer"></span>
+        <button class="p-iconbtn p-lang" id="language" type="button"></button>
+        <button class="p-iconbtn" id="theme" type="button"></button>
+        <button class="p-iconbtn" id="search-toggle" type="button"></button>
+        <button class="p-iconbtn" id="fold-all" type="button"></button>
+        <button class="p-iconbtn" id="dependencies" type="button" hidden></button>
+      </div>
+      <div id="filters" class="p-tiles" role="group" aria-label="筛选会话与 Worker">
+        <button type="button" class="tile t-recent" data-filter="recent"><span class="tile-num"><i></i><span></span></span><span class="tile-label">最近</span><span class="tile-sub" hidden></span></button>
+        <button type="button" class="tile t-waiting" data-filter="waiting"><span class="tile-num"><i></i><span></span></span><span class="tile-label">等你处理</span><span class="tile-sub" hidden></span></button>
+        <button type="button" class="tile t-working" data-filter="working"><span class="tile-num"><i></i><span></span></span><span class="tile-label">运行中</span><span class="tile-sub" hidden></span></button>
+        <button type="button" class="tile t-waiting_external" data-filter="pending"><span class="tile-num"><i></i><span></span></span><span class="tile-label">等待中</span><span class="tile-sub" hidden></span></button>
+        <button type="button" class="tile t-done" data-filter="done"><span class="tile-num"><i></i><span></span></span><span class="tile-label">已完成</span><span class="tile-sub" hidden></span></button>
+      </div>
+      <div id="today" class="p-today"></div>
+      <div id="done" class="p-done" hidden>
+        <span id="done-count"></span><span class="p-spacer"></span>
+        <button id="unread" class="pill-btn is-toggle" type="button"><i></i><span></span><b></b></button>
+        <button id="read-all" class="pill-btn" type="button"></button>
+      </div>
+      <div id="recent" class="p-views" role="group" aria-label="最近的内容">
+        <button type="button" data-mode="activity">最近活跃</button>
+        <button type="button" data-mode="opened">最近打开</button>
+      </div>
+      <div id="range" class="p-range" role="group" aria-label="时间范围">
+        <button type="button" data-range="hour">1 小时</button>
+        <button type="button" data-range="today">今天</button>
+        <button type="button" data-range="yesterday">昨天起</button>
+        <button type="button" data-range="week">7 天</button>
+      </div>
+    </header>
+    <div class="p-search" id="search" role="search" hidden>
+      <div class="search-box">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg>
+        <input id="search-query" type="text" maxlength="100" placeholder="搜任务、Bot、项目、模型" aria-label="搜索任务" autocomplete="off" spellcheck="false">
+        <span id="search-count" role="status"></span>
+        <button id="search-clear" type="button" title="清空关键词" aria-label="清空关键词" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"/></svg></button>
+      </div>
+      <div class="search-agent">
+        <select id="search-agent" aria-label="按 Agent 筛选" title="按 Agent 筛选"></select>
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+      </div>
+    </div>
+    <main id="scroll" class="tree">
+      <div id="empty" class="empty"></div>
+      <div id="rows" role="list" aria-label="会话状态"></div>
+    </main>
+    <footer class="p-foot" id="updated"></footer>
+    <div class="toast" id="open-status" role="status"></div>
+  </div>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

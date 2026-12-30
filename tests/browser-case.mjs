@@ -1,0 +1,292 @@
+import { bootPanel, startPanel } from '/app.mjs'
+import { project } from '/model.mjs'
+
+const byId = id => document.querySelector(`[data-id="${id}"]`)
+const filter = id => document.querySelector(`[data-filter="${id}"]`)
+const check = (pass, message) => { if (!pass) throw new Error(message) }
+const tick = () => new Promise(resolve => setTimeout(resolve, 20))
+const at = Date.now()
+const node = (id, status, atMs = at) => ({
+  id, canView: true, name: id, kind: id.split(':')[0], status, recencyAt: atMs, children: [],
+})
+const packet = answer => ({ token: 1, next: null, part: JSON.stringify(answer) })
+
+async function exercise() {
+  const bot = {
+    ...node('bot:b', 'done'), initial: 'B', avatar: { key: 'mascot:A1:v1' },
+    children: [
+      { ...node('session:parent', 'done', at - 2 * 3_600_000), children: [
+        { ...node('worker:child', 'working'), sessionKey: 'child', children: [node('worker:grandchild', 'waiting')] },
+      ] },
+      { ...node('session:gone', 'done'), finishedAt: at }, { ...node('worker:q', 'queued'), canView: false, openReason: '缺少本机聊天记录。' },
+      ...Array.from({ length: 32 }, (_, i) => node(`session:s${i}`, 'working')),
+    ],
+  }
+  const cached = { generatedAt: at, roots: [bot] }
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', range: 1, expanded: {}, since: at - 1000 }))
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 20
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#18a889'
+  ctx.fillRect(0, 0, 20, 20)
+  const uri = canvas.toDataURL('image/png')
+  localStorage.setItem('monitor.avatar.v1:bot:b', JSON.stringify({ key: 'mascot:A1:v1', data: uri }))
+  const counts = project(cached.roots, { filter: 'recent', range: 1, expanded: {} }, at).counts
+  check(JSON.stringify(counts) === JSON.stringify({ recent: 36, waiting: 1, working: 33, pending: 1, done: 2 }), 'incorrect status counts')
+  const initialMarkup = document.body.innerHTML
+  let avatarChunks = 0
+  let boardPages = 0
+  let resolveBoard
+  let boardRead = new Promise(resolve => { resolveBoard = resolve })
+  let boardPage
+  const opened = []
+  const request = async (method, input) => {
+    if (method === 'board.page') {
+      boardPages++
+      check(input.token === 1 && input.offset === 80, 'snapshot continuation token')
+      return boardPage
+    }
+    if (method === 'board.get') return boardRead
+    if (method === 'board.open') {
+      opened.push(input.id)
+      return { ok: input.id !== 'session:s21', openedAt: at }
+    }
+    avatarChunks++
+    const offset = input.offset
+    return offset === 0 ? { part: uri.slice(0, 40), next: 40 } : { part: uri.slice(40), next: null }
+  }
+  const start = () => startPanel(document, { request, storage: localStorage, now: () => at, pollMs: 60_000 })
+  let panel = start()
+  check(byId('session:s0'), 'cache was not visible before refresh')
+  check(!byId('bot:b').querySelector('img').hidden, 'cached avatar missing on first paint')
+  const tile = () => getComputedStyle(byId('bot:b').querySelector('.avatar'))
+  check(tile().backgroundColor === 'rgb(179, 219, 244)' && tile().backgroundImage === 'none', 'wrong default mascot background')
+  check(byId('session:parent').dataset.context === 'true', 'old ancestor should be context only')
+  filter('done').click()
+  document.querySelector('#unread').click()
+  check(byId('session:gone') && !byId('session:parent'), 'unread filter')
+  document.querySelector('#read-all').click()
+  check(!byId('session:gone') && !document.querySelector('#unread').hidden, 'mark read and keep toggle available')
+  filter('recent').click()
+  byId('worker:child').querySelector('button').click()
+  check(!byId('worker:grandchild'), 'collapse should hide nested worker')
+  const scroller = document.getElementById('scroll')
+  scroller.scrollTop = 440
+  scroller.dispatchEvent(new Event('scroll'))
+  const reference = byId('session:s20')
+  const sibling = byId('session:s21')
+  const offsetOfSibling = () => sibling.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  const offsetBefore = offsetOfSibling()
+  check(!opened.length, 'chevron triggered navigation')
+  for (const selector of ['.ico', '.name', '.details']) {
+    const part = byId('worker:q').querySelector(selector)
+    check(part.closest('[title]')?.title === '缺少本机聊天记录。', 'missing disabled tooltip')
+    check(getComputedStyle(part).cursor === 'default', 'disabled part has hand cursor')
+    part.click()
+  }
+  check(!opened.length && getComputedStyle(byId('worker:q').querySelector('.row')).cursor === 'default', 'unavailable row is actionable')
+  for (const selector of ['.ico svg', '.details', '.row', '.name']) {
+    check(getComputedStyle(reference.querySelector(selector)).cursor === 'pointer', 'missing pointer on ' + selector)
+    reference.querySelector(selector).dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await tick()
+    check(opened.at(-1) === 'session:s20', 'wrong target for ' + selector)
+  }
+  check(opened.length === 4 && reference.querySelector('[aria-current=true]'), 'row did not select exactly once per click')
+  for (const el of document.querySelectorAll(':is(.kind-session,.kind-worker) :is(.name,.pill,.details,.kind,.child-status)')) {
+    check(getComputedStyle(el).fontWeight === '400', 'unexpected weight on ' + el.className)
+  }
+  sibling.querySelector('.name').click()
+  await tick()
+  check(reference.querySelector('[aria-current=true]'), 'failed navigation replaced selection')
+  const updatedBot = { ...bot, avatar: { key: 'mascot:A2:v2', color: '#c5dfb5' }, children: bot.children.map(row => row.id)
+    .filter(id => id !== 'session:gone').concat('session:added') }
+  const response = packet({ ok: true, delta: {
+    base: at, generatedAt: at + 1, roots: [bot.id], remove: ['session:gone'],
+    upsert: [
+      updatedBot, { ...node('session:s20', 'working'), name: '更新标题' }, node('session:added', 'working'),
+    ],
+  } })
+  boardPage = { ...response, part: response.part.slice(80) }
+  resolveBoard({ ...response, part: response.part.slice(0, 80), next: 80 })
+  await panel.refresh()
+  check(byId('session:s20') === reference && reference.textContent.includes('更新标题'), 'updated row must keep its element')
+  check(reference.querySelector('[aria-current=true]'), 'selection was lost across delta')
+  check(byId('session:s21') === sibling, 'unchanged row must keep its element')
+  check(!byId('session:gone') && byId('session:added'), 'delta add or removal missing')
+  check(Math.abs(offsetOfSibling() - offsetBefore) <= 1, `scroll anchor moved: ${offsetBefore} → ${offsetOfSibling()}`)
+  check(boardPages === 1, 'multi-page board response was not assembled')
+  for (let i = 0; i < 180 && byId('bot:b').querySelector('img').hidden; i++) await tick()
+  check(avatarChunks === 2 && !byId('bot:b').querySelector('img').hidden, 'replacement avatar was not fetched and shown')
+  check(tile().backgroundColor === 'rgb(197, 223, 181)', 'custom mascot color was ignored')
+  check(!byId('worker:grandchild'), 'collapse was lost on refresh')
+  filter('working').click()
+  check(filter('working').querySelector('.tile-num').textContent === '34', 'running count should exclude the done parent')
+  check(byId('session:parent').querySelector('.child-status').textContent === '子任务活跃 1', 'missing active descendant count')
+  scroller.scrollTop = 320
+  scroller.dispatchEvent(new Event('scroll'))
+  const scrollSaved = scroller.scrollTop
+  panel.stop()
+  document.body.innerHTML = initialMarkup
+  boardRead = new Promise(resolve => { resolveBoard = resolve })
+  const frame = { document, localStorage, orca: { plugin: { request } } }
+  panel = bootPanel(frame)
+  check(panel, 'Orca HTML plugin request bridge was not bound')
+  check(filter('working').getAttribute('aria-pressed') === 'true', 'filter was not restored')
+  check(byId('session:s20').textContent.includes('更新标题'), 'new snapshot not restored')
+  check(document.getElementById('scroll').scrollTop === scrollSaved, 'scroll was not restored')
+  check(byId('session:s20').querySelector('[aria-current=true]'), 'selection not restored')
+  for (const key of ['pending', 'waiting', 'done', 'working', 'recent']) {
+    filter(key).click()
+    check(document.querySelector('#dependencies').hidden === (key !== 'working'), 'unexpected dependency toggle')
+    check(filter(key).matches('.is-active[aria-pressed=true]'), 'inactive filter ' + key)
+  }
+  check(document.querySelector('[data-range=hour]').getAttribute('aria-pressed') === 'true', 'recent time window was not restored')
+  check(!byId('worker:grandchild'), 'nested collapse was not restored')
+  filter('working').click()
+  const beforeFailure = byId('session:s20')
+  resolveBoard(packet({ ok: false, error: 'offline' }))
+  await panel.refresh()
+  check(byId('session:s20') === beforeFailure, 'failed refresh replaced the last snapshot')
+  check(document.getElementById('updated').textContent.includes('保留上次快照'), 'failure notice missing')
+  const called = { ...node('session:called', 'working'), dependencyParent: 'session:parent',
+    children: [{ ...node('worker:project', 'working'), sessionKey: 'project', projectName: 'Beta' }] }
+  boardRead = Promise.resolve(packet({ ok: true, failedBots: 1, warnings: ['Bot 测试 的会话列表读取失败：Orca 响应超时', '正在读取历史 Worker，还剩 3 个'], snapshot: {
+    ...cached, generatedAt: at + 2, roots: [{ ...bot, avatar: undefined }, {
+      ...node('bot:other', 'working'), children: [
+        called,
+        node('session:independent', 'working'),
+      ],
+    }],
+  } }))
+  await panel.refresh()
+  check(byId('bot:b').querySelector('img').hidden, 'removed avatar should fall back to initial')
+  const tree = document.querySelector('#dependencies')
+  check(!document.querySelector('#health, #health-info') && !tree.hidden && tree.ariaPressed === 'false', 'unexpected toolbar')
+  const listTop = document.querySelector('#scroll').scrollTop
+  check(byId('session:called').dataset.level === '1', 'list reparented a chat')
+  tree.click()
+  check(byId('session:called').dataset.level === '1' && byId('session:independent').dataset.level === '0', 'wrong dependency')
+  check(!byId('bot:b') && byId('session:parent').dataset.level === '0', 'aggregate root leaked')
+  check(byId('worker:project').dataset.level === '2' && byId('worker:project').textContent.includes('Beta'), 'project layer missing')
+  const face = byId('session:called').querySelector('.avatar')
+  const spinning = id => getComputedStyle(byId(id).querySelector('.symbol'), '::after').animationName === 'session-spin'
+  check(!face.hidden && getComputedStyle(face).transform === 'none' && spinning(called.id), 'animated face or missing ring')
+  check(!spinning('session:parent') && spinning('worker:project'), 'wrong owner of activity')
+  let base = at + 2
+  for (const status of ['waiting', 'done', 'working']) {
+    boardRead = Promise.resolve(packet({ ok: true, delta: {
+      base, generatedAt: ++base, roots: [bot.id, 'bot:other'], remove: [],
+      upsert: [{ ...called, status, children: ['worker:project'], canView: status !== 'done',
+        openReason: status === 'done' ? '工作区不一致。' : undefined }],
+    } }))
+    await panel.refresh()
+    check(spinning(called.id) === (status === 'working') && spinning('worker:project'), 'stale ring on delta')
+    check(byId(called.id).querySelector('.avatar') === face, 'avatar replaced on delta')
+    check(getComputedStyle(face).cursor === (status === 'done' ? 'default' : 'pointer'), 'stale target on delta')
+    if (status === 'done') {
+      const count = opened.length
+      face.click()
+      check(face.closest('[title]').title === '工作区不一致。' && opened.length === count, 'disabled tree target')
+    }
+  }
+  byId('worker:project').querySelector('.ico').click()
+  await tick()
+  check(opened.at(-1) === 'worker:project', 'project target changed')
+  face.click()
+  await tick()
+  check(opened.at(-1) === 'session:called', 'tree changed the navigation target')
+  check(tree.ariaPressed === 'true' && byId('session:parent').textContent.includes('上下文'), 'missing context')
+  tree.click()
+  check(tree.ariaPressed === 'false' && byId('session:called').dataset.level === '1', 'list not restored')
+  check(document.querySelector('#scroll').scrollTop === listTop, 'list scroll not restored')
+  byId('session:s20').querySelector('.name').click()
+  await tick()
+  filter('recent').click()
+  document.querySelector('[data-mode=opened]').click()
+  check(byId('session:s20') && !byId('session:s21'), 'recently opened should use successful navigation time')
+  check(document.querySelector('#range').hidden, 'opened history has a fixed twelve-hour range')
+  document.querySelector('#language').click()
+  check(document.querySelector('.p-title').textContent === 'Session Monitor', 'language control did not switch labels')
+  document.querySelector('#theme').click()
+  check(document.documentElement.dataset.theme === 'dark', 'theme control did not set a theme')
+  document.querySelector('#fold-all').click()
+  check(!byId('session:s20'), 'collapse all did not collapse the Bot')
+  document.querySelector('#fold-all').click()
+  document.querySelector('#search-toggle').click()
+  const search = document.querySelector('#search-query')
+  search.value = 'unmatched query'
+  search.dispatchEvent(new Event('input'))
+  check(!byId('session:s20'), 'search did not filter the list')
+  check(!filter('recent').disabled && filter('done').disabled, 'empty tile states')
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  check(!search.value && byId('session:s20'), 'Escape must clear search')
+  document.querySelector('#search-toggle').click()
+  check(byId('session:s20'), 'closing search did not clear the query')
+  panel.stop()
+
+  // Replay a slow navigation with a refresh arriving before the host hides the panel.
+  document.body.innerHTML = initialMarkup
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'working', tree: true, expanded: {}, search: true, query: 'session' }))
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
+  localStorage.setItem('monitor.scroll.v1', '210')
+  let workspace = 'origin'
+  let finish
+  const restores = []
+  const jumps = []
+  window.orca = { plugin: {} }
+  const replay = () => startPanel(document, { storage: localStorage, now: () => at, pollMs: 60000,
+    request: async (method, input) => {
+      if (method === 'board.workspace') return workspace
+      if (method === 'board.restore') { restores.push(input); return true }
+      if (method === 'board.open') {
+        jumps.push(input.id)
+        if (jumps.length === 1) await new Promise(resolve => { finish = resolve })
+        return { ok: true, openedAt: at }
+      }
+      if (method === 'board.get') return packet({ ok: true, snapshot: cached })
+      return null
+    },
+  })
+  panel = replay()
+  await tick()
+  const hide = hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  byId('session:s1').querySelector('.name').click()
+  await tick()
+  byId('session:s2').querySelector('.name').click()
+  byId('session:s3').querySelector('.name').click()
+  workspace = 'destination'
+  await panel.refresh()
+  hide(true)
+  finish()
+  await tick()
+  check(restores.length === 1 && restores[0].previous === 'origin' && restores[0].navigating, 'lost navigation origin')
+  check(jumps.length === 1, 'queued click ran while hidden')
+  hide(false)
+  await tick()
+  check(jumps.join() === 'session:s1,session:s3', 'last rapid click was dropped')
+  const top = document.querySelector('#scroll').scrollTop
+  check(top === 210, 'scroll changed during navigation')
+  panel.stop()
+  document.body.innerHTML = initialMarkup
+  panel = replay()
+  await tick()
+  check(document.querySelector('#dependencies').ariaPressed === 'true' && document.querySelector('#search-query').value === 'session', 'view lost on re-entry')
+  check(byId('session:s3').querySelector('[aria-current=true]') && document.querySelector('#scroll').scrollTop === top, 'selection or scroll lost on re-entry')
+  panel.stop()
+  delete document.hidden
+  delete window.orca
+}
+
+const output = document.createElement('output')
+output.id = 'test-result'
+try {
+  await exercise()
+  output.textContent = 'PASS'
+} catch (error) {
+  output.textContent = error.message
+}
+document.body.append(output)
