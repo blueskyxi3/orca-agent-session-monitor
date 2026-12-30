@@ -1,4 +1,3 @@
-import { openStructuredChat } from './structured-chat.ts'
 import type { Observation } from './collector.ts'
 import type { OrcaCli } from './orca-cli.ts'
 import { asArray, str, type JsonObject } from './orca-values.ts'
@@ -36,8 +35,8 @@ export function targetsFor(observation: Observation): Map<string, Target> {
 }
 
 export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: string, id: string) => Promise<unknown>,
-  focus: (id: string) => Promise<boolean>, openFolder?: (workspaceId: string) => Promise<boolean>): Promise<boolean> {
-  if (target.structuredWorkspace && target.sessionId) return openStructuredChat(target.sessionId, target.structuredWorkspace, undefined, openFolder)
+  focus: (id: string) => Promise<boolean>, openWorkspace?: (workspaceId: string) => Promise<boolean>): Promise<boolean> {
+  if (target.structuredWorkspace && target.sessionId) return openWorkspace ? openWorkspace(target.structuredWorkspace) : false
   if (target.botId && target.sessionId) {
     const result = await openChat(target.botId, target.sessionId) as JsonObject | null
     return result?.sessionId === target.sessionId && result.focused === true

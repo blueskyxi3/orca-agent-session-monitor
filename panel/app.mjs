@@ -181,6 +181,10 @@ export function startPanel(document, {
       }
       const result = await request('board.open', { id: node.id })
       if (disposed) return
+      if (result?.ok && result.workspaceOnly) {
+        toast(t('已打开工作区，请在其中选择聊天。', 'Workspace opened. Select the chat there.'))
+        return
+      }
       if (result?.ok && Number.isFinite(result.openedAt)) {
         view.selected = node.id
         view.opened[node.id] = result.openedAt
@@ -363,7 +367,7 @@ export function startPanel(document, {
     card.icon.hidden = Boolean(picture)
     if (card.face) card.face.hidden = !picture
     if (picture) updateAvatar(card, picture)
-    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView])
+    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly])
     if (card.signature !== signature) {
       card.signature = signature
       card.name.disabled = task ? !node.canView || Boolean(node.openReason) : !expandable
@@ -382,7 +386,7 @@ export function startPanel(document, {
       card.toggle.disabled = !expandable
       card.toggle.setAttribute('aria-expanded', String(expanded))
       card.toggle.setAttribute('aria-label', `${expanded ? t('收起', 'Collapse') : t('展开', 'Expand')} ${node.name}`)
-      if (task) card.line.title = node.openReason ?? t('在 Orca 中定位', 'Open in Orca')
+      if (task) card.line.title = node.openReason ?? (node.workspaceOnly ? t('仅打开工作区，需手动选择聊天', 'Open workspace only') : t('在 Orca 中定位', 'Open in Orca'))
       text(card.name, node.name)
       text(card.kind, view.tree ? '' : kind)
       text(card.status, ownText)

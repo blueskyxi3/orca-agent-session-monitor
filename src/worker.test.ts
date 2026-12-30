@@ -59,6 +59,7 @@ test('a verified target replaces its disabled reason on the next delta', async (
   assert.ok('delta' in next && next.delta)
   const update = next.delta.upsert.find(item => item.id === row.id)
   assert.equal(update?.canView, true)
+  assert.equal(update?.workspaceOnly, true)
   assert.equal(update?.openReason, undefined)
   assert.deepEqual(await monitor.target(row.id), { sessionId: 'project', structuredWorkspace: 'verified' })
 })

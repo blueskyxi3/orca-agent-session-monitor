@@ -44,6 +44,7 @@ export type BoardViewNode = {
   initial?: string | null
   avatar?: Avatar
   selfRunning?: boolean
+  workspaceOnly?: boolean
   canView: boolean
   openReason?: string
   children: BoardViewNode[]
@@ -105,7 +106,7 @@ declare module 'orca' {
     'board.workspace': { input: {}; output: string | null }
     'board.restore': { input: { previous: string; navigating: boolean }; output: boolean }
     'board.get': { input: { since?: number }; output: Packet }
-    'board.open': { input: { id: string }; output: { ok: boolean; reason?: string; openedAt?: number } }
+    'board.open': { input: { id: string }; output: { ok: boolean; reason?: string; workspaceOnly?: boolean; openedAt?: number } }
     'board.page': { input: { token: number; offset: number }; output: Packet | null }
     'board.avatar': {
       input: { id: string; key: string; offset: number }

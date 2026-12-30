@@ -6,7 +6,6 @@ import { createLiveCollector, type Collector } from './collector.ts'
 import { readHandoffs } from './handoffs.ts'
 import { delta } from './delta.ts'
 import { createOrcaCliClient, openBotChat, execJson, resolveOrcaCli } from './orca-cli.ts'
-import { currentWorkspace, showMonitor } from './structured-chat.ts'
 import { navigate, NO_TARGET, targetsFor, type Target } from './navigation.ts'
 import { diagnosticReason } from './diagnostics.ts'
 import { WORKER_CACHE_KEY } from './worker-history.ts'
@@ -41,6 +40,7 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
       const workerReasons = new Map(observation.workers.map(w => ['worker:' + w.dispatchId, w.unavailableReason]))
       const mark = (node: BoardSnapshot['roots'][number]) => {
         node.canView = targets.has(node.id)
+        node.workspaceOnly = Boolean(targets.get(node.id)?.structuredWorkspace)
         if (!node.canView && node.kind === 'worker') {
           node.openReason = workerReasons.get(node.id) ?? '未找到此 Worker 的独立聊天或存活终端。'
         }
@@ -124,7 +124,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   const monitor = createMonitor(collector, createAvatarReader(), readHandoffs)
   async function activeWorkspace() {
-    try { return await currentWorkspace() } catch { /* Older hosts use the CLI. */ }
     const result = await cli.run('worktreePs') as { worktrees: { isActive: boolean; worktreeId: string }[] }
     return result.worktrees.find(row => row.isActive)?.worktreeId ?? null
   }
@@ -135,10 +134,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('board.restore', async input => {
     const revision = ++visibility
-    return restoreAfterSwitch(input.previous, input.navigating, activeWorkspace, () => visibility === revision, () =>
-      showMonitor(async () => {
-        await execJson(resolveOrcaCli(), ['plugin', 'open', 'local.agent-session-monitor', '--panel', 'monitor', '--environment', 'local', '--json'])
-      }))
+    return restoreAfterSwitch(input.previous, input.navigating, activeWorkspace, () => visibility === revision, async () => {
+      const bin = resolveOrcaCli()
+      const list = await execJson(bin, ['plugin', 'list', '--environment', 'local', '--json']) as { plugins: { pluginKey: string }[] }
+      const matches = list.plugins.filter(p => ['local.agent-session-monitor', 'blueskyxi3.agent-session-monitor'].includes(p.pluginKey))
+      // Never reopen another installation when both local and catalog copies exist.
+      if (matches.length !== 1 || visibility !== revision) throw new Error('Panel unavailable')
+      await execJson(bin, ['plugin', 'open', matches[0].pluginKey, '--panel', 'monitor', '--environment', 'local', '--json'])
+    })
   })
   orca.panels.handle('board.open', async input => {
     if (typeof input?.id !== 'string' || !/^(?:session|worker):[\w:.-]{1,240}$/.test(input.id)) return { ok: false, reason: NO_TARGET }
@@ -147,6 +150,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
         orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
         async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened)
+      if (ok && target?.structuredWorkspace) return { ok: true, workspaceOnly: true }
       return ok ? { ok: true, openedAt: Date.now() } : { ok: false, reason: NO_TARGET }
     } catch (error) {
       return { ok: false, reason: diagnosticReason(error) }

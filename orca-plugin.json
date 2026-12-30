@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-session-monitor",
   "name": "会话监控 · Agent Session Monitor",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "在 Orca 中查看 Bot、项目、Session 与多级 Worker 的状态。支持按时间及状态筛选。",
   "engines": {
     "orca": ">=1.4.326"

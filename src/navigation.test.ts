@@ -1,4 +1,3 @@
-import { openStructuredChat } from './structured-chat.ts'
 import { assert, test } from 'orca/testing'
 import { buildObservation } from './collector.ts'
 import { agent, BOT_DEV, CHATS, WORKTREES, finishedWorker, makeObservation, observedSession, observedWorker } from './fixtures.ts'
@@ -40,7 +39,7 @@ test('diagnostics expose actionable error classes and redact paths and credentia
   assert.ok(!diagnosticLabel('Bot token=abcdef').includes('abcdef'))
 })
 
-test('completed nested Worker selects its own existing chat only after exact host confirmation', async () => {
+test('completed nested Worker retains its own verified workspace target', async () => {
   const workers = [
     observedWorker('nested', { creatorDispatchId: 'outer', creatorSessionId: 'outer-chat',
       status: 'done', assigneeSessionId: 'child', structuredWorkspace: 'project' }),
@@ -49,31 +48,8 @@ test('completed nested Worker selects its own existing chat only after exact hos
   const targets = targetsFor(makeObservation({ workers }))
   assert.equal(targets.has('worker:bad'), false)
   assert.deepEqual(targets.get('worker:nested'), { sessionId: 'child', structuredWorkspace: 'project' })
-  const calls: string[] = []
-  const ok = await openStructuredChat('child', 'project', async (method, params) => {
-    calls.push(method)
-    if (method === 'agentSession.reveal') return { ok: true, sessionId: 'child', workspaceId: 'project' }
-    if (method === 'worktree.activate') return { activated: true, worktreeId: 'project' }
-    if (method === 'session.tabs.activate') assert.equal(params.tabId, 'existing-tab')
-    return { activeTabId: 'existing-tab', tabs: [
-      { id: 'other', sessionId: 'outer-chat', type: 'agent-session' },
-      { id: 'existing-tab', sessionId: 'child', type: 'agent-session' },
-    ] }
-  })
-  assert.equal(ok, true)
-  assert.deepEqual(calls, ['agentSession.reveal', 'session.tabs.list', 'worktree.activate', 'session.tabs.activate', 'session.tabs.list'])
 })
 
-test('missing, unreadable, moved or mismatched chats never activate a workspace', async () => {
-  for (const mismatch of [{ ok: false }, { readable: false }, { sessionId: 'parent' }, { workspaceId: 'other' }, {}]) {
-    const opened = await openStructuredChat('child', 'project', async method => {
-      if (method === 'session.tabs.list') return { tabs: [] }
-      assert.equal(method, 'agentSession.reveal')
-      return { ok: true, sessionId: 'child', workspaceId: 'project', ...mismatch }
-    })
-    assert.equal(opened, false)
-  }
-})
 
 test('local project and unlisted Bot chats use their own verified records, listed chats retain Bot navigation', () => {
   const model = (localWorkspace: string) => ({ provider: 'pi', model: null, createdAt: null, localWorkspace })
@@ -112,37 +88,11 @@ test('released Worker requires matching dispatch identity, host and chat workspa
   assert.equal(target(''), undefined)
 })
 
-test('folder chat opens its desktop workspace once and waits for both workspace and tab', async () => {
-  const folder = 'folder:direct'
-  let reads = 0
-  const calls: string[] = []
-  const ok = await openStructuredChat('direct', folder, async (method, params) => {
-    if (method === 'agentSession.reveal') return { ok: true, sessionId: 'direct', workspaceId: folder }
-    if (method === 'worktree.ps') return { worktrees: [{ worktreeId: ++reads === 1 ? 'old' : folder, isActive: true }] }
-    assert.equal(params.worktree, folder)
-    if (method === 'session.tabs.activate') calls.push(params.tabId)
-    else assert.equal(method, 'session.tabs.list')
-    return { activeTabId: 'right', tabs: [
-      { type: 'agent-session', id: 'other', sessionId: 'other' },
-      { type: 'agent-session', id: 'right', sessionId: 'direct' },
-    ] }
-  }, async id => { calls.push(id); return true })
-  assert.equal(ok, true)
-  assert.deepEqual(calls, [folder, 'right'])
-  assert.equal(reads, 2)
-})
-
-test('folder navigation refuses stale targets and reports desktop denial without switching tabs', async () => {
-  const folder = 'folder:direct'
-  let opened = 0
-  const run = (id: string) => openStructuredChat('direct', folder, async method => {
-    if (method === 'agentSession.reveal') return { ok: true, sessionId: 'direct', workspaceId: folder }
-    assert.equal(method, 'session.tabs.list')
-    return { tabs: [{ type: 'agent-session', id: 'tab', sessionId: id }] }
-  }, async () => { opened++; return false })
-  assert.equal(await run('other'), false)
-  assert.equal(opened, 0)
-  await assert.rejects(run('direct'), (error: unknown) => diagnosticReason(error).includes('文件夹工作区'))
-  assert.equal(opened, 1)
-  assert.equal(diagnosticReason({ code: 'selector_not_found', message: 'private' }), 'Orca 未找到目标工作区，请检查工作区是否仍存在')
+test('structured sessions use only the verified workspace and never fall back to another chat', async () => {
+  const target = { sessionId: 'child', structuredWorkspace: 'folder:direct', botId: 'parent', terminalId: 'other' }
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected navigation') }
+  const cli = { run: unexpected }
+  assert.equal(await navigate(target, cli, unexpected, unexpected), false)
+  assert.equal(await navigate(target, cli, unexpected, unexpected, async () => false), false)
+  assert.equal(await navigate(target, cli, unexpected, unexpected, async id => id === 'folder:direct'), true)
 })

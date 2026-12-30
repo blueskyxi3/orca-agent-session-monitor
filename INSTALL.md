@@ -1,4 +1,4 @@
-# 会话监控 v0.6.4 安装说明
+# 会话监控 v0.6.5 安装说明
 
 适用于本地 Orca 1.4.326 或更高版本，已在 macOS 验证。需要 Orca 桌面应用，无需另外安装 Node 或编译。请将压缩包完整解压到固定目录，保留目录及其中的文件。
 
@@ -14,6 +14,6 @@ orca plugin install . --environment local --json
 orca plugin open local.agent-session-monitor --panel monitor --environment local
 ```
 
-macOS 若找不到 orca 命令，请把每条命令开头的 orca 换为 `/Applications/Orca.app/Contents/Resources/bin/orca`。首次刷新可能需要几秒。当前版本的聊天定位依赖本地 Orca 运行时，其他平台未验证。
+macOS 若找不到 orca 命令，请把每条命令开头的 orca 换为 `/Applications/Orca.app/Contents/Resources/bin/orca`。首次刷新可能需要几秒。项目与 Worker 结构化聊天仅打开工作区，需要手动选择聊天，其他平台未验证。
 
 本项目采用 MIT 许可，复用 Running Thread Board v0.5.7 的面板样式、图标、时间格式及部分采集与 Worker 谱系逻辑。原作者为 starkzheng，版权声明与许可全文见 LICENSE。原项目 https://github.com/iamroma/orca-running-thread-board/tree/v0.5.7
