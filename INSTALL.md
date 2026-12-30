@@ -4,11 +4,13 @@
 
 1. 启动 Orca。在终端进入包含 orca-plugin.json 的目录。
 2. 用下面的第一条命令检查来源、版本和权限。此插件以可信 Worker 身份运行，可使用当前用户的系统权限。它读取本机 Orca 会话、派工和头像数据，缓存面板状态，按点击切换聊天或聚焦终端。清单声明 storage:own 和 workspace:write。只安装可信来源的副本。
-3. 核对后依次安装并打开。若提示批准，先确认指纹与检查结果相符，再按提示批准。也可以在右侧活动栏点击「会话监控」。
+3. 核对后依次安装并打开。若提示批准，请核对来源和权限，用安装提示返回的本次指纹替换下方占位符，再执行批准命令。也可以在右侧活动栏点击「会话监控」。
 
 ```sh
 orca plugin inspect .
-orca plugin install . --environment local
+orca plugin install . --environment local --json
+# 仅在返回 approval_required 时，使用本次 approvalFingerprint 值执行下一条
+# orca plugin install . --environment local --approve 本次指纹
 orca plugin open local.agent-session-monitor --panel monitor --environment local
 ```
 
