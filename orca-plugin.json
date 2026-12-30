@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "agent-session-monitor",
   "name": "会话监控 · Agent Session Monitor",
-  "version": "0.6.5",
-  "description": "在 Orca 中查看 Bot、项目、Session 与多级 Worker 的状态。支持按时间及状态筛选。",
+  "version": "0.6.6",
+  "description": "在 Orca 右栏查看多个 Bot 和项目的会话进度，找出等你确认的任务。按时间、关键词或 Agent 筛选，切换依赖树追踪跨 Bot 派工。",
   "engines": {
     "orca": ">=1.4.326"
   },
@@ -30,5 +30,31 @@
       "kind": "workspace:write"
     }
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "会话监控浅色面板按 Bot 分组展示 Atlas 发布任务的运行、待确认和完成状态。"
+  },
+  "screenshots": [
+    {
+      "path": "images/recent.png",
+      "alt": "最近活跃选中 1 小时，前端开发下展开搜索面板会话及子任务。",
+      "caption": "选择「最近活跃」和时间范围，展开 Bot 查看子任务。"
+    },
+    {
+      "path": "images/tree.png",
+      "alt": "深色依赖树从产品策划的发布会话连到前端开发，再连到两个项目 Agent。",
+      "caption": "在「运行中」切换依赖树，沿树线追踪跨 Bot 派工。"
+    },
+    {
+      "path": "images/attention.png",
+      "alt": "浅色面板选中等你处理，三个 Bot 分别等待确认标题、配色和浏览器范围。",
+      "caption": "选择「等你处理」，集中查看需要确认的事项。"
+    },
+    {
+      "path": "images/search.png",
+      "alt": "深色搜索栏输入“搜索”并选择 Codex，列表显示三条匹配记录。",
+      "caption": "点击放大镜，输入关键词，再按 Agent 缩小范围。"
+    }
+  ]
 }
