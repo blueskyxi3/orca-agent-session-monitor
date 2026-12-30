@@ -225,19 +225,13 @@ async function exercise() {
   check(byId('session:s20'), 'closing search did not clear the query')
   panel.stop()
 
-  // Host flags are global. No plugin-only completion action may mutate them.
   document.body.innerHTML = initialMarkup
-  const spaces = Array.from({ length: 101 }, (_, i) => ({
-    id: 'workspace:' + i, name: 'Inbox ' + i, project: 'Atlas', canOpen: true, kind: 'folder',
-  }))
-  const withUnread = { ...cached, workspaceUnread: { rows: spaces, partial: false } }
   localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', since: at - 1000 }))
-  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(withUnread))
-  boardRead = Promise.resolve(packet({ ok: true, snapshot: withUnread }))
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
+  boardRead = Promise.resolve(packet({ ok: true, snapshot: cached }))
   panel = start()
   await tick()
-  const badge = () => filter('workspaces').querySelector('.tile-num span').textContent
-  check(!byId('session:s0') && badge() === '99+', 'recent defaults collapsed or cap missing')
+  check(!byId('session:s0') && document.querySelector('#done').hidden, 'recent defaults collapsed')
   filter('working').click()
   check(byId('session:s0'), 'running defaults expanded')
   filter('waiting').click()
@@ -246,25 +240,66 @@ async function exercise() {
   check(!byId('worker:child'), 'pending defaults collapsed')
   filter('done').click()
   check(!byId('session:gone'), 'completed defaults collapsed')
-  const prior = opened.length
-  document.querySelector('#read-all').click()
-  check(badge() === '99+' && opened.length === prior, 'plugin completion action reached host')
-  document.querySelector('#search-toggle').click()
-  const q = document.querySelector('#search-query')
-  q.value = 'missing'
-  q.dispatchEvent(new Event('input'))
-  const agent = document.querySelector('#search-agent')
-  agent.add(new Option('No match','unknown'))
-  agent.value = 'unknown'
-  agent.dispatchEvent(new Event('change'))
-  check(badge() === '99+', 'search or agent filter changed global badge')
-  filter('workspaces').click()
-  check(document.querySelectorAll('.workspace-row').length === 101 && document.querySelector('#scope-note').textContent.includes('Dock'), 'workspace scope')
-  document.querySelector('.workspace-row').click()
+  panel.stop()
+
+  // Upgrade a v0.7.0 view before the first successful board read.
+  document.body.innerHTML = initialMarkup
+  const completed = ['session:old', 'session:ok', 'session:fail', 'worker:workspace'].map(id =>
+    ({ ...node(id, 'done'), finishedAt: at - 10, workspaceOnly: id === 'worker:workspace' }))
+  const snapshot = { generatedAt: at, roots: [{ ...node('bot:demo', 'done'), children: completed }] }
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify({ ...snapshot, workspaceUnread: { rows: [] } }))
+  localStorage.setItem('monitor.view.v1', JSON.stringify({
+    filter: 'workspaces', since: at - 1000, seen: { 'session:old': at - 10 },
+    expansion: { done: { 'bot:demo': true }, workspaces: {} }, range: 'week', selected: 'session:old',
+  }))
+  const state = () => JSON.parse(localStorage.getItem('monitor.view.v1'))
+  const unseen = () => document.querySelector('#unread b').textContent
+  const calls = []
+  const mount = () => startPanel(document, { storage: localStorage, now: () => at, pollMs: 60_000,
+    request: async (method, input) => {
+      calls.push(method)
+      if (method === 'board.get') return boardRead
+      if (input.id === 'worker:workspace') return { ok: true, workspaceOnly: true }
+      return { ok: input.id !== 'session:fail', openedAt: at }
+    },
+  })
+  boardRead = Promise.resolve(packet({ ok: false }))
+  panel = mount()
+  check(document.querySelectorAll('[data-filter]').length === 5 && !filter('workspaces'), 'five cards')
+  check(state().filter === 'done' && state().range === 'week' && state().selected === 'session:old' &&
+    !state().expansion.workspaces && !JSON.parse(localStorage.getItem('monitor.snapshot.v1')).workspaceUnread, 'migration')
+  check(byId('session:old') && unseen() === '3' && !document.querySelector('#scope-note').hidden, 'completed expansion and seen')
+  document.querySelector('#unread').click()
+  check(!byId('session:old') && byId('session:ok'), 'plugin-only filter')
+  panel.stop()
+  document.body.innerHTML = initialMarkup
+  boardRead = Promise.resolve(packet({ ok: true, snapshot }))
+  panel = mount()
   await tick()
-  check(opened.at(-1) === 'workspace:0', 'workspace target')
+  check(!byId('session:old') && unseen() === '3' && state().unreadOnly, 'filter reentry')
+  for (const id of ['session:fail', 'worker:workspace', 'session:ok']) {
+    byId(id).querySelector('.name').click()
+    await tick()
+  }
+  check(unseen() === '2' && byId('session:fail') && byId('worker:workspace') && !byId('session:ok') &&
+    state().selected === 'session:ok', 'only verified navigation marks viewed')
+  const beforeBatch = calls.length
+  document.querySelector('#read-all').click()
+  check(unseen() === '0' && calls.length === beforeBatch && Object.keys(state().seen).length === 4, 'local batch only')
   filter('recent').click()
-  check(q.value === 'missing', 'workspace view reset search')
+  check(document.querySelector('#done').hidden && document.querySelector('#scope-note').hidden, 'done controls leaked')
+  filter('done').click()
+  check(byId('session:old') && unseen() === '0' && !state().unreadOnly, 'return to done')
+  document.querySelector('#unread').click()
+  for (const [i, status] of ['working', 'done'].entries()) {
+    boardRead = Promise.resolve(packet({ ok: true, delta: {
+      base: at + i, generatedAt: at + i + 1, roots: ['bot:demo'], remove: [],
+      upsert: [{ ...completed[1], status, finishedAt: i ? at : null }],
+    } }))
+    await panel.refresh()
+    check(unseen() === String(i) && Boolean(byId('session:ok')) === Boolean(i), 'new completion on delta')
+  }
+  check(calls.every(method => ['board.get', 'board.open'].includes(method)), 'unexpected host action')
   panel.stop()
 
   // Replay a slow navigation with a refresh arriving before the host hides the panel.

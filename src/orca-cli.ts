@@ -22,7 +22,6 @@ export type ReadCommand =
   | 'botChats'
   | 'botItems'
   | 'agentList'
-  | 'repoList'
   | 'worktreePs'
   | 'workerList'
   | 'dispatchShow'
@@ -164,7 +163,6 @@ const READS: { [K in ReadCommand]: (params: Record<string, unknown>) => string[]
     return ['bot', 'item', 'list', '--bot', params.name, '--status', 'needs_you,waiting,in_progress', '--limit', '100', ...safeCursor(params.cursor)]
   },
   agentList: () => ['agent', 'list'],
-  repoList: () => ['repo', 'list'],
   worktreePs: () => ['worktree', 'ps', '--limit', '1000'],
   workerList: (params) => [
     'orchestration', 'worker-list', '--limit', '100', '--full',

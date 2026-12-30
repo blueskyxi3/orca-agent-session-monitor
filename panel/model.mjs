@@ -1,4 +1,4 @@
-export const FILTERS = ['recent', 'workspaces', 'waiting', 'working', 'pending', 'done']
+export const FILTERS = ['recent', 'waiting', 'working', 'pending', 'done']
 export const RANGES = ['hour', 'today', 'yesterday', 'week']
 
 export function rangeStart(range, now) {
@@ -28,8 +28,7 @@ export function applyDelta(snapshot, delta) {
     if (original && next.every((node, i) => node === original.children[i])) return original
     return { ...row, children: next }
   }
-  return { workspaceUnread: delta.workspaceUnread === undefined ? snapshot.workspaceUnread : delta.workspaceUnread ?? undefined,
-    generatedAt: delta.generatedAt, stats: delta.stats, roots: delta.roots.map(read) }
+  return { generatedAt: delta.generatedAt, stats: delta.stats, roots: delta.roots.map(read) }
 }
 
 function isTask(node) {

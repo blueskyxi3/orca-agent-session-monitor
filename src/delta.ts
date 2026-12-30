@@ -18,8 +18,6 @@ export function delta(previous: BoardSnapshot, next: BoardSnapshot): BoardDelta 
     base: previous.generatedAt,
     generatedAt: next.generatedAt,
     stats: next.stats,
-    ...(JSON.stringify(previous.workspaceUnread) === JSON.stringify(next.workspaceUnread)
-      ? {} : { workspaceUnread: next.workspaceUnread ?? null }),
     roots: next.roots.map(row => row.id),
     upsert: [...after.values()].filter(row => JSON.stringify(row) !== JSON.stringify(before.get(row.id))),
     remove: [...before.keys()].filter(id => !after.has(id)),

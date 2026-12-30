@@ -1,7 +1,6 @@
 // Normalizes the read-only local Orca CLI data into sessions and Workers, finished ones included.
 // The pure buildObservation() is what tests exercise; createLiveCollector() only adds
 // caching, bounded concurrency and defensive reads around it.
-import { unreadIndex, type UnreadIndex } from './unread.ts'
 import { diagnosticLabel, diagnosticReason } from './diagnostics.ts'
 import { isWithinRetention, RETENTION_MS } from './retention.ts'
 import type { OrcaCli } from './orca-cli.ts'
@@ -127,7 +126,6 @@ export type ObservedWorker = {
 }
 
 export type Observation = {
-  unreadIndex?: UnreadIndex
   bots: ObservedBot[]
   /** Live sessions plus finished ones inside the retention window. */
   sessions: ObservedSession[]
@@ -810,7 +808,7 @@ export type LiveCollectorOptions = {
 
 const TTL = {
   bots: 60_000,
-  worktrees: 5_000,
+  worktrees: 15_000,
   agents: 400,
   workers: 350,
   chats: 60_000,
@@ -842,7 +840,6 @@ export function createLiveCollector(options: LiveCollectorOptions): Collector {
   let modelErrorLogged = false
   const ttl = (value: number): number => Math.round(value * scale)
 
-  let unread: UnreadIndex | undefined
   const slots = {
     bots: null as Slot<RawBot[]> | null,
     worktrees: null as Slot<RawWorktree[]> | null,
@@ -1023,14 +1020,7 @@ export function createLiveCollector(options: LiveCollectorOptions): Collector {
         ),
         cachedArray(
           '工作区列表', slots.worktrees, ttl(TTL.worktrees), warnings,
-          async () => {
-            const [page, projects] = await Promise.all([
-              cli.run('worktreePs') as Promise<JsonObject>,
-              cli.run('repoList').catch(() => null) as Promise<JsonObject | null>,
-            ])
-            unread = unreadIndex(page, projects)
-            return asArray<RawWorktree>(page?.worktrees)
-          },
+          async () => asArray<RawWorktree>(((await cli.run('worktreePs')) as JsonObject)?.worktrees),
           at,
         ),
         cachedArray(
@@ -1271,7 +1261,6 @@ export function createLiveCollector(options: LiveCollectorOptions): Collector {
       for (const [name, bot] of botByName) {
         if (chatSlots.get(name)?.error || itemSlots.get(name)?.error) failedBots.add(str(bot.id) ?? name)
       }
-      if (slots.worktrees && !slots.worktrees.error) observation.unreadIndex = unread
       observation.failedBots = failedBots.size
       // Dedupe warnings while preserving order.
       observation.warnings = [...new Set(observation.warnings)]

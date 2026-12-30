@@ -70,13 +70,7 @@ export type BoardStats = {
   today: TodayStats
 }
 
-export type WorkspaceUnread = {
-  rows: { id: string; name: string; project: string | null; kind: 'git' | 'folder' | 'thread'; canOpen: boolean }[]
-  partial: boolean
-}
-
 export type BoardSnapshot = {
-  workspaceUnread?: WorkspaceUnread
   /** When the tasks were read from Orca (epoch ms); 0 while nothing has been read yet. */
   generatedAt: number
   stats: BoardStats
@@ -94,7 +88,6 @@ export type BoardGetResponse = {
 export type RowRecord = Omit<BoardViewNode, 'children'> & { children: string[] }
 
 export type BoardDelta = {
-  workspaceUnread?: WorkspaceUnread | null
   base: number
   generatedAt: number
   stats: BoardStats
