@@ -12,7 +12,8 @@ import { diagnosticReason } from './diagnostics.ts'
 import { WORKER_CACHE_KEY } from './worker-history.ts'
 import type { BoardGetResponse, BoardSnapshot, Packet } from './protocol.ts'
 
-export function createMonitor(collector: Collector, avatars: ReturnType<typeof createAvatarReader>, handoffs?: typeof readHandoffs) {
+export function createMonitor(collector: Collector, avatars: ReturnType<typeof createAvatarReader>, handoffs?: typeof readHandoffs,
+  canFocusChat = false) {
   const memory = createBoardMemory()
   let last: BoardSnapshot | undefined
   let previous: BoardSnapshot | undefined
@@ -33,7 +34,7 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
         }
       }
       const next = buildSnapshot(buildBoard(observation, at, memory, await handoffs?.()), at)
-      targets = targetsFor(observation)
+      targets = targetsFor(observation, canFocusChat)
       const pictures = await avatars.scan(new Set(observation.bots.map(bot => bot.id)))
       for (const node of next.roots) {
         if (node.kind === 'bot') node.avatar = pictures.get(node.id.slice(4))
@@ -128,7 +129,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       save: value => orca.storage.set(WORKER_CACHE_KEY, value),
     },
   })
-  const monitor = createMonitor(collector, createAvatarReader(), readHandoffs)
+  // Orca PR #70179 adds this worker method beyond the bundled 1.10 typings.
+  const focusChat = orca.host?.has('chat.focus') ? async (sessionId: string) => {
+    const host = orca.host as OrcaWorkerApi['host'] & {
+      call(method: 'chat.focus', params: { sessionId: string }): Promise<{ focused: boolean }>
+    }
+    return (await host.call('chat.focus', { sessionId })).focused === true
+  } : undefined
+  const monitor = createMonitor(collector, createAvatarReader(), readHandoffs, Boolean(focusChat))
   async function activeWorkspace() {
     const result = await cli.run('worktreePs') as { worktrees: { isActive: boolean; worktreeId: string }[] }
     return result.worktrees.find(row => row.isActive)?.worktreeId ?? null
@@ -155,7 +163,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       const target = await monitor.target(input.id)
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
         orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
-        async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened)
+        async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened,
+        focusChat)
       if (ok && target?.structuredWorkspace) return { ok: true, workspaceOnly: true }
       return ok ? { ok: true, openedAt: Date.now() } : { ok: false, reason: NO_TARGET }
     } catch (error) {

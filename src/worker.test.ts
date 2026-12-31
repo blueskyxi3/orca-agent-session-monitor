@@ -84,6 +84,16 @@ test('unlisted native Worker reports the host limit without opening its workspac
   assert.equal(row?.workspaceOnly, false)
   assert.ok(row?.openReason?.includes('原生聊天'))
   assert.equal(await monitor.target('worker:child'), undefined)
+  const supported = createMonitor({
+    collect: async () => makeObservation({ workers: [child], sessions: [parent] }),
+  }, avatars, undefined, true)
+  const enabled = find((await supported.get()).snapshot.roots)
+  assert.equal(enabled?.canView, true)
+  assert.equal(enabled?.workspaceOnly, false)
+  assert.equal(enabled?.openReason, undefined)
+  assert.deepEqual(await supported.target('worker:child'), {
+    nativeChat: true, sessionId: 'child-chat', worktreeId: 'verified',
+  })
 })
 
 test('delayed workspace publication restores once and leaves same-workspace hides alone', async () => {

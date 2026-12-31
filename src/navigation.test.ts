@@ -53,6 +53,26 @@ test('an unlisted native Worker cannot open its workspace or its parent chat', (
   assert.equal(targets.has('worker:nested'), false)
 })
 
+test('native focus selects only the dispatched chat in its verified project and requires acknowledgement', async () => {
+  const child = observedWorker('nested', { creatorSessionId: 'bot', assigneeSessionId: 'child',
+    structuredWorkspace: 'project', terminalId: null, status: 'working' })
+  const observation = makeObservation({ workers: [child] })
+  assert.equal(targetsFor(observation).has('worker:nested'), false)
+  const target = targetsFor(observation, true).get('worker:nested')!
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected navigation') }
+  const agent = { kind: 'chat', orcaSessionId: 'child', worktreeId: 'project', hostId: 'local' }
+  const agents = [{ ...agent, orcaSessionId: 'sibling' }, { ...agent, orcaSessionId: 'bot', worktreeId: 'home' }, agent]
+  const cli = { run: async () => ({ agents }) }
+  assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async id => id === 'child'), true)
+  assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async () => false), false)
+  for (const replacement of [{ worktreeId: 'moved' }, { hostId: 'remote' }, { kind: 'terminal' }, { orcaSessionId: 'other' }]) {
+    const stale = { run: async () => ({ agents: [{ ...agent, ...replacement }] }) }
+    assert.equal(await navigate(target, stale, unexpected, unexpected, unexpected, unexpected), false)
+  }
+  child.assigneeSessionId = 'bot'
+  assert.equal(targetsFor(observation, true).has('worker:nested'), false)
+})
+
 
 test('local project and unlisted Bot chats use their own verified records, listed chats retain Bot navigation', () => {
   const model = (localWorkspace: string) => ({ provider: 'pi', model: null, createdAt: null, localWorkspace })
