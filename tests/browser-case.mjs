@@ -343,6 +343,7 @@ async function exercise() {
   const restores = []
   const jumps = []
   window.orca = { plugin: {} }
+  let incoming = { ...cached, stats: { today: { workers: 2, sessions: 3 } } }
   const replay = () => startPanel(document, { storage: localStorage, now: () => at, pollMs: 60000,
     request: async (method, input) => {
       if (method === 'board.workspace') return workspace
@@ -352,7 +353,7 @@ async function exercise() {
         if (jumps.length === 1) await new Promise(resolve => { finish = resolve })
         return { ok: true, openedAt: at }
       }
-      if (method === 'board.get') return packet({ ok: true, snapshot: cached })
+      if (method === 'board.get') return packet({ ok: true, snapshot: incoming })
       return null
     },
   })
@@ -362,11 +363,16 @@ async function exercise() {
     Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
     document.dispatchEvent(new Event('visibilitychange'))
   }
+  const changes = []
+  const observer = new MutationObserver(records => changes.push(...records))
+  observer.observe(byId('session:s4'), { attributes: true, childList: true, subtree: true })
+  observer.observe(document.querySelector('.p-head'), { childList: true, subtree: true })
   byId('session:s1').querySelector('.name').click()
   await tick()
   byId('session:s2').querySelector('.name').click()
   byId('session:s3').querySelector('.name').click()
   workspace = 'destination'
+  incoming = { ...incoming, generatedAt: at + 1 }
   await panel.refresh()
   hide(true)
   finish()
@@ -377,6 +383,11 @@ async function exercise() {
   await tick()
   check(jumps.join() === 'session:s1,session:s3', 'last rapid click was dropped')
   const top = document.querySelector('#scroll').scrollTop
+  observer.disconnect()
+  check(!changes.length, 'unrelated DOM mutations: ' + changes.map(r => r.attributeName || r.target.id).join(','))
+  incoming = { generatedAt: at, roots: [] }
+  await panel.refresh()
+  check(byId('session:s3')?.querySelector('[aria-current=true]'), 'stale response cleared board')
   check(top === 210, 'scroll changed during navigation')
   panel.stop()
   document.body.innerHTML = initialMarkup
@@ -384,6 +395,15 @@ async function exercise() {
   await tick()
   check(document.querySelector('#dependencies').ariaPressed === 'true' && document.querySelector('#search-query').value === 'session', 'view lost on re-entry')
   check(byId('session:s3').querySelector('[aria-current=true]') && document.querySelector('#scroll').scrollTop === top, 'selection or scroll lost on re-entry')
+  // Activity can promote a focused row while the user is at the start of the list.
+  const promoted = byId('session:s20').querySelector('.name')
+  promoted.focus({ preventScroll: true })
+  document.querySelector('#scroll').scrollTop = 0
+  incoming = { ...cached, generatedAt: at + 2, roots: [{ ...bot, children: bot.children.map(row =>
+    row.id === 'session:s20' ? { ...row, recencyAt: at + 2 } : row) }] }
+  await panel.refresh()
+  check(document.querySelector('#rows .name') === promoted && document.activeElement === promoted, 'reorder lost focus')
+  check(document.querySelector('#scroll').scrollTop === 0, 'activity moved viewport away from top')
   panel.stop()
   delete document.hidden
   delete window.orca
