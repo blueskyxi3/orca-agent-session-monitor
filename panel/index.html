@@ -12,7 +12,7 @@
       <div class="p-title-row">
         <span class="p-activity" aria-hidden="true"></span>
         <span class="p-title"></span>
-        <span class="p-version">v0.6.6</span>
+        <span class="p-version">v0.7.3</span>
         <span class="p-count">正在读取…</span>
         <span class="p-spacer"></span>
         <button class="p-iconbtn p-lang" id="language" type="button"></button>
@@ -33,7 +33,15 @@
         <span id="done-count"></span><span class="p-spacer"></span>
         <button id="unread" class="pill-btn is-toggle" type="button"><i></i><span></span><b></b></button>
         <button id="read-all" class="pill-btn" type="button"></button>
+        <button id="workspace-action" class="pill-btn" type="button"></button>
       </div>
+      <dialog id="workspace-dialog" aria-labelledby="workspace-title">
+        <strong id="workspace-title"></strong>
+        <select id="workspace-choice" aria-labelledby="workspace-title"></select>
+        <p id="workspace-warning"></p>
+        <button id="workspace-cancel" class="pill-btn" type="button"></button>
+        <button id="workspace-confirm" class="pill-btn" type="button" disabled></button>
+      </dialog>
       <div id="recent" class="p-views" role="group" aria-label="最近的内容">
         <button type="button" data-mode="activity">最近活跃</button>
         <button type="button" data-mode="opened">最近打开</button>

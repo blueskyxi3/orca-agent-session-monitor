@@ -580,3 +580,18 @@ html[lang="en"] .tile-label { font-size: 10px; letter-spacing: -.02em; }
 .dependency .identity { color: var(--rtb-muted-strong); font: 400 11px/1.4 var(--rtb-font); overflow-wrap: anywhere; }
 .dependency .row { padding-block: 8px; }
 .dependency .sub { margin-top: 2px; }
+
+#workspace-dialog {
+  max-width: min(360px, 84vw);
+  box-sizing: border-box;
+  border: 1px solid var(--rtb-border);
+  border-radius: 10px;
+  background: var(--rtb-card);
+  color: var(--rtb-fg);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#workspace-dialog::backdrop { background: #0005; }
+#workspace-choice { display: block; width: 100%; margin-top: 10px; font: inherit; }
+#workspace-warning { overflow-wrap: anywhere; }
+#workspace-confirm:disabled { opacity: .5; cursor: default; }

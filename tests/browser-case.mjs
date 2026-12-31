@@ -24,7 +24,7 @@ async function exercise() {
   }
   const cached = { generatedAt: at, roots: [bot] }
   localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
-  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', range: 1, expanded: {}, since: at - 1000 }))
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', range: 1, expanded: { 'bot:b': true, 'session:parent': true, 'worker:child': true }, since: at - 1000 }))
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 20
   const ctx = canvas.getContext('2d')
@@ -63,7 +63,7 @@ async function exercise() {
   const tile = () => getComputedStyle(byId('bot:b').querySelector('.avatar'))
   check(tile().backgroundColor === 'rgb(179, 219, 244)' && tile().backgroundImage === 'none', 'wrong default mascot background')
   check(byId('session:parent').dataset.context === 'true', 'old ancestor should be context only')
-  filter('done').click()
+  filter('done').click(); document.querySelector('#fold-all').click()
   document.querySelector('#unread').click()
   check(byId('session:gone') && !byId('session:parent'), 'unread filter')
   document.querySelector('#read-all').click()
@@ -218,11 +218,119 @@ async function exercise() {
   search.value = 'unmatched query'
   search.dispatchEvent(new Event('input'))
   check(!byId('session:s20'), 'search did not filter the list')
-  check(!filter('recent').disabled && filter('done').disabled, 'empty tile states')
+  check(!filter('recent').disabled && !filter('done').disabled && filter('working').disabled, 'empty tile states')
   search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   check(!search.value && byId('session:s20'), 'Escape must clear search')
   document.querySelector('#search-toggle').click()
   check(byId('session:s20'), 'closing search did not clear the query')
+  panel.stop()
+
+  document.body.innerHTML = initialMarkup
+  localStorage.setItem('monitor.view.v1', JSON.stringify({ filter: 'recent', since: at - 1000 }))
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify(cached))
+  boardRead = Promise.resolve(packet({ ok: true, snapshot: cached }))
+  panel = start()
+  await tick()
+  check(!byId('session:s0') && document.querySelector('#done').hidden, 'recent defaults collapsed')
+  filter('working').click()
+  check(byId('session:s0'), 'running defaults expanded')
+  filter('waiting').click()
+  check(byId('worker:grandchild'), 'action defaults expanded')
+  filter('pending').click()
+  check(!byId('worker:child'), 'pending defaults collapsed')
+  filter('done').click()
+  check(!byId('session:gone'), 'completed defaults collapsed')
+  panel.stop()
+
+  // Upgrade a v0.7.0 view before the first successful board read.
+  document.body.innerHTML = initialMarkup
+  const completed = ['session:old', 'session:ok', 'session:fail', 'worker:workspace'].map(id =>
+    ({ ...node(id, 'done'), finishedAt: at - 10, workspaceOnly: id === 'worker:workspace' }))
+  const snapshot = { generatedAt: at, roots: [{ ...node('bot:demo', 'done'), children: completed }] }
+  localStorage.setItem('monitor.snapshot.v1', JSON.stringify({ ...snapshot, workspaceUnread: { rows: [] } }))
+  localStorage.setItem('monitor.view.v1', JSON.stringify({
+    filter: 'workspaces', since: at - 1000, seen: { 'session:old': at - 10 },
+    expansion: { done: { 'bot:demo': true }, workspaces: {} }, range: 'week', selected: 'session:old',
+  }))
+  const state = () => JSON.parse(localStorage.getItem('monitor.view.v1'))
+  const unseen = () => document.querySelector('#unread b').textContent
+  const calls = []
+  const mount = () => startPanel(document, { storage: localStorage, now: () => at, pollMs: 60_000,
+    request: async (method, input) => {
+      calls.push(method)
+      if (method === 'board.readChoices') return [{ token: '1:0', label: 'Shared · Atlas' }]
+      if (method === 'board.readWorkspace') {
+        if (input.token !== '1:0') throw new Error('wrong token')
+        return 'unread'
+      }
+      if (method === 'board.get') return boardRead
+      if (input.id === 'worker:workspace') return { ok: true, workspaceOnly: true }
+      return { ok: input.id !== 'session:fail', openedAt: at }
+    },
+  })
+  boardRead = Promise.resolve(packet({ ok: false }))
+  panel = mount()
+  check(document.querySelectorAll('[data-filter]').length === 5 && !filter('workspaces'), 'five cards')
+  check(state().filter === 'done' && state().range === 'week' && state().selected === 'session:old' &&
+    !state().expansion.workspaces && !JSON.parse(localStorage.getItem('monitor.snapshot.v1')).workspaceUnread, 'migration')
+  check(byId('session:old') && unseen() === '3' && !document.querySelector('#scope-note'), 'completed expansion and seen')
+  document.querySelector('#unread').click()
+  check(!byId('session:old') && byId('session:ok'), 'plugin-only filter')
+  panel.stop()
+  document.body.innerHTML = initialMarkup
+  boardRead = Promise.resolve(packet({ ok: true, snapshot }))
+  panel = mount()
+  await tick()
+  check(!byId('session:old') && unseen() === '3' && state().unreadOnly, 'filter reentry')
+  for (const id of ['session:fail', 'worker:workspace', 'session:ok']) {
+    byId(id).querySelector('.name').click()
+    await tick()
+  }
+  check(unseen() === '2' && byId('session:fail') && byId('worker:workspace') && !byId('session:ok') &&
+    state().selected === 'session:ok', 'only verified navigation marks viewed')
+  check(document.querySelector('#open-status').textContent.includes('不支持按会话'), 'no false sync claim')
+  const beforeBatch = calls.length
+  document.querySelector('#search-toggle').click()
+  const batchQuery = document.querySelector('#search-query')
+  batchQuery.value = 'session:fail'
+  batchQuery.dispatchEvent(new Event('input'))
+  document.querySelector('#read-all').click()
+  check(state().seen['session:fail'] && !state().seen['worker:workspace'], 'filtered-out completion was marked')
+  document.querySelector('#search-toggle').click()
+  check(unseen() === '1', 'filtered completion lost')
+  document.querySelector('#read-all').click()
+  check(unseen() === '0' && calls.length === beforeBatch && Object.keys(state().seen).length === 4, 'local batch only')
+  filter('recent').click()
+  check(document.querySelector('#done').hidden && !document.querySelector('#scope-note'), 'done controls leaked')
+  filter('done').click()
+  check(byId('session:old') && unseen() === '0' && !state().unreadOnly, 'return to done')
+  document.querySelector('#unread').click()
+  for (const [i, status] of ['working', 'done'].entries()) {
+    boardRead = Promise.resolve(packet({ ok: true, delta: {
+      base: at + i, generatedAt: at + i + 1, roots: ['bot:demo'], remove: [],
+      upsert: [{ ...completed[1], status, finishedAt: i ? at : null }],
+    } }))
+    await panel.refresh()
+    check(unseen() === String(i) && Boolean(byId('session:ok')) === Boolean(i), 'new completion on delta')
+  }
+  check(calls.every(method => ['board.get', 'board.open'].includes(method)), 'unexpected host action')
+  const views = JSON.stringify(state().seen)
+  const button = id => document.querySelector('#workspace-' + id)
+  button('action').click()
+  await tick()
+  check(button('dialog').open && button('confirm').disabled && !button('choice').value, 'must select explicitly')
+  button('cancel').click()
+  check(!calls.includes('board.readWorkspace'), 'cancelled workspace action')
+  button('action').click()
+  await tick()
+  button('choice').selectedIndex = 1
+  button('choice').dispatchEvent(new Event('change'))
+  check(button('warning').textContent.includes('Shared') && button('warning').textContent.includes('筛选外'), 'scope warning')
+  button('confirm').click()
+  button('confirm').click()
+  await tick()
+  check(calls.filter(m => m === 'board.readWorkspace').length === 1 && JSON.stringify(state().seen) === views &&
+    document.querySelector('#open-status').textContent.includes('仍有未读'), 'workspace action must not retry or mark plugin views')
   panel.stop()
 
   // Replay a slow navigation with a refresh arriving before the host hides the panel.

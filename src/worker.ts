@@ -4,9 +4,10 @@ import { createAvatarReader } from './avatars.ts'
 import { buildBoard, buildSnapshot, createBoardMemory } from './board.ts'
 import { createLiveCollector, type Collector } from './collector.ts'
 import { readHandoffs } from './handoffs.ts'
+import { workspaceRead } from './workspace-read.ts'
 import { delta } from './delta.ts'
 import { createOrcaCliClient, openBotChat, execJson, resolveOrcaCli } from './orca-cli.ts'
-import { navigate, NO_TARGET, targetsFor, type Target } from './navigation.ts'
+import { navigate, NO_CHAT_FOCUS, NO_TARGET, targetsFor, type Target } from './navigation.ts'
 import { diagnosticReason } from './diagnostics.ts'
 import { WORKER_CACHE_KEY } from './worker-history.ts'
 import type { BoardGetResponse, BoardSnapshot, Packet } from './protocol.ts'
@@ -37,7 +38,8 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
       for (const node of next.roots) {
         if (node.kind === 'bot') node.avatar = pictures.get(node.id.slice(4))
       }
-      const workerReasons = new Map(observation.workers.map(w => ['worker:' + w.dispatchId, w.unavailableReason]))
+      const workerReasons = new Map(observation.workers.map(w =>
+        ['worker:' + w.dispatchId, w.unavailableReason ?? (w.structuredWorkspace ? NO_CHAT_FOCUS : undefined)]))
       const mark = (node: BoardSnapshot['roots'][number]) => {
         node.canView = targets.has(node.id)
         node.workspaceOnly = Boolean(targets.get(node.id)?.structuredWorkspace)
@@ -114,6 +116,10 @@ export async function restoreAfterSwitch(
 
 export default function activate(orca: OrcaWorkerApi): void {
   const cli = createOrcaCliClient()
+  const read = workspaceRead(cli, selector => execJson(resolveOrcaCli(),
+    ['worktree', 'set', '--worktree', selector, '--read', '--environment', 'local', '--json']))
+  orca.panels.handle('board.readChoices', () => read.choices())
+  orca.panels.handle('board.readWorkspace', input => read.confirm(input.token))
   const collector = createLiveCollector({
     cli,
     log: message => orca.log(message),
