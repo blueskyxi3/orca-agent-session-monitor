@@ -118,3 +118,32 @@ test('structured sessions use only the verified workspace and never fall back to
   assert.equal(await navigate(target, cli, unexpected, unexpected, async () => false), false)
   assert.equal(await navigate(target, cli, unexpected, unexpected, async id => id === 'folder:direct'), true)
 })
+
+test('an uncached Bot Home chat is opened only after an exact fresh match', async () => {
+  const sessionId = 'fresh-bot-chat'
+  const observation = buildObservation({
+    now: 2000, bots: [BOT_DEV], chats: CHATS, worktrees: WORKTREES, workers: [],
+    agents: [agent({ orcaSessionId: sessionId, title: '修复登录问题' })],
+    sessionModels: {
+      [sessionId]: { localWorkspace: 'folder:bot-dev', provider: 'pi', model: null, createdAt: null },
+    },
+  })
+  const target = targetsFor(observation).get('session:' + sessionId)!
+  assert.deepEqual(target, { botId: BOT_DEV.id, sessionId, verifyBotChat: true })
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected navigation') }
+  const open = async (botId: string, id: string) => {
+    assert.equal(botId, BOT_DEV.id)
+    assert.equal(id, sessionId)
+    return { sessionId: id, focused: true }
+  }
+  const read = (...ids: string[]) => ({
+    run: async (command: string, params?: Record<string, unknown>) => {
+      assert.equal(command, 'botChats')
+      assert.deepEqual(params, { name: BOT_DEV.id })
+      return { chats: ids.map(id => ({ id, title: '修复登录问题' })) }
+    },
+  })
+  assert.equal(await navigate(target, read('chat-task-dev', sessionId), open, unexpected), true)
+  assert.equal(await navigate(target, read('chat-task-dev'), unexpected, unexpected, unexpected), false)
+  assert.equal(await navigate(target, read(sessionId, sessionId), unexpected, unexpected, unexpected), false)
+})

@@ -64,6 +64,7 @@ export type ObservedSession = {
   unavailableReason?: string
   structuredWorkspace?: string
   listedChat?: boolean
+  unlistedBotHomeChat?: boolean
   terminalPane?: boolean
   selfRunning?: boolean
   orcaSessionId: string
@@ -596,6 +597,8 @@ export function buildObservation(input: ObservationInput): Observation {
     return {
       orcaSessionId: sessionId,
       listedChat: Boolean(matched && bot),
+      unlistedBotHomeChat: !matched && agent?.kind === 'chat' && (!agent.hostId || agent.hostId === 'local')
+        && worktree?.botHome === true && Boolean(bot && worktree.bot === bot.name),
       unavailableReason: agent?.kind !== 'chat' ? undefined
         : !worktreeId ? '未取得聊天所属工作区。'
         : !modelInfo?.localWorkspace ? '未取得可核验的本机聊天记录。'
