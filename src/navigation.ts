@@ -2,7 +2,7 @@ import type { Observation } from './collector.ts'
 import type { OrcaCli } from './orca-cli.ts'
 import { asArray, str, type JsonObject } from './orca-values.ts'
 
-export type Target = { structuredWorkspace?: string; nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
+export type Target = { history?: { dispatchId: string; taskId: string; workspace: string }; structuredWorkspace?: string; nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
 export const NO_TARGET = '宿主未提供此会话的精确跳转入口，或会话已离线。'
 export const NO_CHAT_FOCUS = '当前 Orca 无法定位此 Worker 的原生聊天。请在其工作区手动选择聊天标签。'
 
@@ -35,9 +35,29 @@ export function targetsFor(observation: Observation, canFocusChat = false): Map<
         botId: assigneeBotId, sessionId: assigneeSessionId ?? undefined, terminalPane: assigneeTerminalPane, terminalId,
         worktreeId: worker.worktreeId ?? undefined,
       })
+    } else if (worker.status === 'done' && worker.taskId && worker.historyWorkspace) {
+      targets.set('worker:' + worker.dispatchId, {
+        history: { dispatchId: worker.dispatchId, taskId: worker.taskId, workspace: worker.historyWorkspace },
+      })
     }
   }
   return targets
+}
+
+export async function readWorkerHistory(target: NonNullable<Target['history']>, cli: OrcaCli) {
+  const result = await cli.run('workerRead', { dispatchId: target.dispatchId }) as JsonObject
+  const projection = result.projection
+  if (result.source !== 'transcript' || result.dispatchId !== target.dispatchId
+    || projection?.dispatchId !== target.dispatchId || projection?.taskId !== target.taskId
+    || projection?.host?.kind !== 'local' || projection?.workspace?.id !== target.workspace) return null
+  const messages = asArray<JsonObject>(result.transcript?.messages).slice(0, 12).flatMap(message => {
+    if (message.role !== 'user' && message.role !== 'assistant') return []
+    const text = asArray<JsonObject>(message.blocks)
+      .filter(block => block.type === 'text' && typeof block.text === 'string')
+      .map(block => block.text.slice(0, 3000)).join('\n').slice(0, 3000)
+    return text.trim() ? [{ role: message.role, text }] : []
+  })
+  return messages.length ? { dispatchId: target.dispatchId, messages } : null
 }
 
 export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: string, id: string) => Promise<unknown>,

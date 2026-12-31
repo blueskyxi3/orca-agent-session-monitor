@@ -27,6 +27,7 @@ export type ReadCommand =
   | 'dispatchShow'
   | 'taskList'
   | 'workerShow'
+  | 'workerRead'
   | 'terminalList'
 
 function executable(path: string): string | null {
@@ -176,6 +177,10 @@ const READS: { [K in ReadCommand]: (params: Record<string, unknown>) => string[]
   taskList: (params) => {
     if (!isSafeToken(params.runId)) throw new OrcaCliError('invalid_params', 'unsafe run id')
     return ['orchestration', 'task-list', '--run', params.runId, '--brief']
+  },
+  workerRead: (params) => {
+    if (!isSafeToken(params.dispatchId)) throw new OrcaCliError('invalid_params', 'unsafe dispatch id')
+    return ['orchestration', 'worker-read', '--dispatch', params.dispatchId, '--source', 'transcript', '--limit', '12', '--full']
   },
   workerShow: (params) => {
     if (!isSafeToken(params.dispatchId)) throw new OrcaCliError('invalid_params', 'unsafe dispatch id')

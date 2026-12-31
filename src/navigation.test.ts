@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { buildObservation } from './collector.ts'
 import { agent, BOT_DEV, CHATS, WORKTREES, finishedWorker, makeObservation, observedSession, observedWorker } from './fixtures.ts'
-import { navigate, targetsFor } from './navigation.ts'
+import { navigate, readWorkerHistory, targetsFor } from './navigation.ts'
 import { diagnosticLabel, diagnosticReason } from './diagnostics.ts'
 
 test('a Worker maps only to its own verified chat or terminal', async () => {
@@ -146,4 +146,39 @@ test('an uncached Bot Home chat is opened only after an exact fresh match', asyn
   assert.equal(await navigate(target, read('chat-task-dev', sessionId), open, unexpected), true)
   assert.equal(await navigate(target, read('chat-task-dev'), unexpected, unexpected, unexpected), false)
   assert.equal(await navigate(target, read(sessionId, sessionId), unexpected, unexpected, unexpected), false)
+})
+
+test('finished native history uses its exact local dispatch and has no navigation side effect', async () => {
+  const worker = observedWorker('saved', {
+    status: 'done', taskId: 'task_saved', assigneeSessionId: 'child', terminalId: null,
+    structuredWorkspace: 'project', historyWorkspace: 'project',
+  })
+  const observation = makeObservation({ workers: [worker] })
+  assert.equal(targetsFor(observation, true).get('worker:saved')?.nativeChat, true)
+  const target = targetsFor(observation).get('worker:saved')!
+  const projection = { dispatchId: 'saved', taskId: 'task_saved', workspace: { id: 'project' }, host: { kind: 'local' } }
+  const read = (overrides: object = {}) => ({
+    run: async (command: string, params?: object) => {
+      assert.equal(command, 'workerRead')
+      assert.deepEqual(params, { dispatchId: 'saved' })
+      return {
+        dispatchId: 'saved', projection, source: 'transcript',
+        transcript: { messages: [{ role: 'assistant', blocks: [
+          { type: 'tool-result', output: 'excluded' },
+          { type: 'text', text: '<em>plain text</em>' },
+        ] }] },
+        ...overrides,
+      }
+    },
+  })
+  assert.deepEqual(await readWorkerHistory(target.history!, read()), {
+    dispatchId: 'saved', messages: [{ role: 'assistant', text: '<em>plain text</em>' }],
+  })
+  for (const invalid of [
+    { source: 'terminal' }, { dispatchId: 'other' }, { transcript: {} },
+    { projection: { ...projection, taskId: 'other' } },
+    { projection: { ...projection, workspace: { id: 'other' } } },
+    { projection: { ...projection, host: { kind: 'remote' } } },
+  ]) assert.equal(await readWorkerHistory(target.history!, read(invalid)), null)
+  assert.equal(targetsFor(makeObservation({ workers: [{ ...worker, status: 'working' }] })).has('worker:saved'), false)
 })

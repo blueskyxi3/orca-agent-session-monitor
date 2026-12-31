@@ -7,7 +7,7 @@ import { readHandoffs } from './handoffs.ts'
 import { workspaceRead } from './workspace-read.ts'
 import { delta } from './delta.ts'
 import { createOrcaCliClient, openBotChat, execJson, resolveOrcaCli } from './orca-cli.ts'
-import { navigate, NO_CHAT_FOCUS, NO_TARGET, targetsFor, type Target } from './navigation.ts'
+import { navigate, readWorkerHistory, NO_CHAT_FOCUS, NO_TARGET, targetsFor, type Target } from './navigation.ts'
 import { diagnosticReason } from './diagnostics.ts'
 import { WORKER_CACHE_KEY } from './worker-history.ts'
 import type { BoardGetResponse, BoardSnapshot, Packet } from './protocol.ts'
@@ -43,6 +43,7 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
         ['worker:' + w.dispatchId, w.unavailableReason ?? (w.structuredWorkspace ? NO_CHAT_FOCUS : undefined)]))
       const mark = (node: BoardSnapshot['roots'][number]) => {
         node.canView = targets.has(node.id)
+        if (targets.get(node.id)?.history) node.historyOnly = true
         node.workspaceOnly = Boolean(targets.get(node.id)?.structuredWorkspace)
         if (!node.canView && node.kind === 'worker') {
           node.openReason = workerReasons.get(node.id) ?? '未找到此 Worker 的独立聊天或存活终端。'
@@ -161,6 +162,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (typeof input?.id !== 'string' || !/^(?:session|worker):[\w:.-]{1,240}$/.test(input.id)) return { ok: false, reason: NO_TARGET }
     try {
       const target = await monitor.target(input.id)
+      if (target?.history) {
+        const history = await readWorkerHistory(target.history, cli)
+        return history ? { ok: true, history } : { ok: false, reason: '没有可读取的 Worker 历史摘录。' }
+      }
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
         orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
         async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened,
