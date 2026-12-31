@@ -2,8 +2,9 @@ import type { Observation } from './collector.ts'
 import type { OrcaCli } from './orca-cli.ts'
 import { asArray, str, type JsonObject } from './orca-values.ts'
 
-export type Target = { structuredWorkspace?: string; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean }
+export type Target = { structuredWorkspace?: string; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
 export const NO_TARGET = '宿主未提供此会话的精确跳转入口，或会话已离线。'
+export const NO_CHAT_FOCUS = '当前 Orca 无法定位此 Worker 的原生聊天。请在其工作区手动选择聊天标签。'
 
 export function targetsFor(observation: Observation): Map<string, Target> {
   const targets = new Map<string, Target>()
@@ -20,14 +21,11 @@ export function targetsFor(observation: Observation): Map<string, Target> {
   for (const worker of observation.workers) {
     const { assigneeBotId, assigneeSessionId, assigneeTerminalPane } = worker
     if (assigneeSessionId && assigneeSessionId === worker.creatorSessionId) continue
-    if (assigneeSessionId && worker.structuredWorkspace) {
-      targets.set('worker:' + worker.dispatchId, { sessionId: assigneeSessionId, structuredWorkspace: worker.structuredWorkspace })
-      continue
-    }
     const terminalId = worker.status !== 'done' ? worker.terminalId ?? undefined : undefined
     if ((assigneeSessionId && (assigneeBotId || assigneeTerminalPane)) || terminalId) {
       targets.set('worker:' + worker.dispatchId, {
         botId: assigneeBotId, sessionId: assigneeSessionId ?? undefined, terminalPane: assigneeTerminalPane, terminalId,
+        worktreeId: worker.worktreeId ?? undefined,
       })
     }
   }
@@ -43,13 +41,16 @@ export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: str
   }
   if (target.terminalPane && target.sessionId) {
     const result = await cli.run('agentList') as JsonObject
-    const agent = asArray<JsonObject>(result.agents).find(row =>
-      row.kind === 'terminal' && row.orcaSessionId === target.sessionId && (!row.hostId || row.hostId === 'local'))
-    if (!agent?.paneKey || !agent.worktreeId) return false
+    const agents = asArray<JsonObject>(result.agents).filter(row =>
+      row.kind === 'terminal' && row.orcaSessionId === target.sessionId && (!row.hostId || row.hostId === 'local')
+      && (!target.worktreeId || row.worktreeId === target.worktreeId))
+    const [agent] = agents
+    if (agents.length !== 1 || !agent?.paneKey || !agent.worktreeId) return false
     const list = await cli.run('terminalList') as JsonObject
-    const terminal = asArray<JsonObject>(list.terminals).find(row =>
-      !row.orphaned && row.worktreeId === agent.worktreeId && row.tabId && row.leafId && `${row.tabId}:${row.leafId}` === agent.paneKey)
-    const handle = str(terminal?.handle)
+    const terminals = asArray<JsonObject>(list.terminals).filter(row =>
+      !row.orphaned && row.connected !== false && row.worktreeId === agent.worktreeId
+      && row.tabId && row.leafId && `${row.tabId}:${row.leafId}` === agent.paneKey)
+    const handle = terminals.length === 1 ? str(terminals[0]?.handle) : null
     return handle ? focus(handle) : false
   }
   return target.terminalId ? focus(target.terminalId) : false

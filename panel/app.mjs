@@ -378,7 +378,7 @@ export function startPanel(document, {
     card.icon.hidden = Boolean(picture)
     if (card.face) card.face.hidden = !picture
     if (picture) updateAvatar(card, picture)
-    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly])
+    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly, node.openReason])
     if (card.signature !== signature) {
       card.signature = signature
       card.name.disabled = task ? !node.canView || Boolean(node.openReason) : !expandable

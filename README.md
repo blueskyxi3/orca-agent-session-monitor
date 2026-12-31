@@ -1,6 +1,6 @@
 # 会话监控 · Agent Session Monitor
 
-> 本地开发版 v0.7.2，未发布。下方安装命令和图示对应公开版 v0.6.6。
+> 本地开发版 v0.7.3，未发布。下方安装命令和图示对应公开版 v0.6.6。
 
 在 Orca 右栏查看多个 Bot 和项目的会话进度，先处理需要你决定的事项，再沿依赖树查看任务交给了谁。
 
@@ -20,11 +20,11 @@ orca plugin install blueskyxi3/orca-agent-session-monitor@v0.6.6 --environment l
 
 1. 核对来源和权限。若返回 `approval_required`，在原命令末尾添加 `--approve` 和本次返回的 `approvalFingerprint` 后重试。
 2. 在右侧活动栏点击 **会话监控**。先看 **等你处理**，或在 **运行中** 点击右上角的依赖树图标。
-3. 点击已列出的 Bot 聊天或存活终端可直接定位。**项目和 Worker 的结构化聊天只打开已核验的工作区**，请手动选择聊天。插件不会把这种跳转记为已查看或计入最近打开。Orca 自身可能在工作区打开时清除其未读标记。
+3. 点击已列出的 Bot 聊天或存活终端可直接定位。未列出的原生 Worker 聊天须在工作区手动选择。其他项目聊天仍可打开已核验的工作区。插件不会把这种跳转记为已查看或计入最近打开。Orca 自身可能在工作区打开时清除其未读标记。
 
 1. Review the source and permissions below. If Orca returns `approval_required`, append `--approve` followed by the returned `approvalFingerprint` to the command and run it again.
 2. Open **会话监控** in the right activity bar. Select **EN** for English. Check **Needs you**, or choose **Running** and select the tree icon.
-3. Listed Bot chats and live terminals open directly. **Structured project and Worker chats open their verified workspace only.** Select the chat there. The monitor does not mark a task viewed or log a chat visit for this action. Orca may clear its own workspace unread flag when opened.
+3. Listed Bot chats and live terminals open directly. Select unlisted native Worker chats manually in their workspace. Other project chats can still open their verified workspace. The monitor does not mark a task viewed or log a chat visit for this action. Orca may clear its own workspace unread flag when opened.
 
 ## 使用示例 · Examples
 
@@ -67,7 +67,7 @@ This trusted Worker runs with your user account’s system access. It uses `stor
 - **等你处理**显示需要人工行动的 Session 或 Worker。**运行中**只统计自身状态为运行中的记录。**等待中**包含外部等待及排队。**已完成**显示已结束的记录与它们的上级路径。
 - **子任务活跃**按会话 ID 去重，只统计直接和递归派出的、自己仍在运行的 Worker。主会话、等待、排队、已结束、跨 Bot 请求及其分支均不计入。Bot 行汇总各主会话的子任务。
 - 热重入时先显示最近一次本地快照。后台刷新按 ID 传递变化并更新列表，保留筛选、展开及滚动。刷新失败时继续显示快照。
-- 右上角可切换中英文、选择深浅主题、搜索与按 Agent 筛选、全部展开或折叠。可直接定位已列出的 Bot 聊天与存活终端。项目和 Worker 等结构化聊天仅打开已核验的工作区，需手动选择聊天，不计入最近打开或插件已查看。无法定位的行显示原因。
+- 右上角可切换中英文、选择深浅主题、搜索与按 Agent 筛选、全部展开或折叠。可直接定位已列出的 Bot 聊天与存活终端。未列出的原生 Worker 聊天显示原因，需在工作区手动选择。项目聊天仍可打开已核验的工作区，这种跳转不计入最近打开或插件已查看。
 - 点击行内图标、文字或空白处定位，成功后高亮选中行。方向键左右收展子树，Enter 或空格激活按钮。
 - **已完成 → 完成后未查看**按插件开始记录以来的完成时间和查看记录筛选。成功定位聊天或终端后移出，再次完成会重新出现。「标为已查看」只更新当前筛选范围内的插件记录，不修改 Orca 未读。
 - **已完成 → 工作区已读…** 单独选择并确认一个本机工作区，才会调用 Orca CLI `worktree set --read`。它会清除整个工作区未读，可能涉及其他会话、终端、筛选外和刚到的消息，不修改插件查看记录。Orca 1.4.327 不提供按会话和消息位置精确同步的公开接口。

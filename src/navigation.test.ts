@@ -10,7 +10,7 @@ test('a Worker maps only to its own verified chat or terminal', async () => {
     sessionMeta: { parent },
     workers: [
       observedWorker('none', { creatorSessionId: 'parent', terminalId: null, assigneeSessionId: null }),
-      observedWorker('own', { creatorSessionId: 'parent', assigneeSessionId: 'own', assigneeBotId: 'bot' }),
+      observedWorker('own', { creatorSessionId: 'parent', assigneeSessionId: 'own', assigneeBotId: 'bot', structuredWorkspace: 'w' }),
     ],
   }))
   assert.equal(targets.has('worker:none'), false)
@@ -22,14 +22,17 @@ test('a Worker maps only to its own verified chat or terminal', async () => {
 })
 
 test('live terminal focus rejects another session or a terminal in another workspace', async () => {
-  const target = { sessionId: 'own', terminalPane: true, terminalId: 'old' }
+  const target = { sessionId: 'own', terminalPane: true, terminalId: 'old', worktreeId: 'w' }
   const cli = { run: async (command: string) => command === 'agentList'
     ? { agents: [{ kind: 'terminal', orcaSessionId: 'own', paneKey: 'tab:leaf', worktreeId: 'w' }] }
     : { terminals: [
       { tabId: 'tab', leafId: 'leaf', worktreeId: 'other', handle: 'wrong' },
+      { tabId: 'shell', leafId: 'leaf', worktreeId: 'w', handle: 'shell' },
+      { tabId: 'tab', leafId: 'leaf', worktreeId: 'w', handle: 'closed', connected: false },
       { tabId: 'tab', leafId: 'leaf', worktreeId: 'w', handle: 'right' },
     ] } }
   assert.equal(await navigate(target, cli, async () => null, async id => id === 'right'), true)
+  assert.equal(await navigate({ ...target, worktreeId: 'moved' }, cli, async () => null, async () => true), false)
   assert.equal(await navigate(target, { run: async () => ({ agents: [] }) }, async () => null, async () => true), false)
 })
 
@@ -39,7 +42,7 @@ test('diagnostics expose actionable error classes and redact paths and credentia
   assert.ok(!diagnosticLabel('Bot token=abcdef').includes('abcdef'))
 })
 
-test('completed nested Worker retains its own verified workspace target', async () => {
+test('an unlisted native Worker cannot open its workspace or its parent chat', () => {
   const workers = [
     observedWorker('nested', { creatorDispatchId: 'outer', creatorSessionId: 'outer-chat',
       status: 'done', assigneeSessionId: 'child', structuredWorkspace: 'project' }),
@@ -47,7 +50,7 @@ test('completed nested Worker retains its own verified workspace target', async 
   ]
   const targets = targetsFor(makeObservation({ workers }))
   assert.equal(targets.has('worker:bad'), false)
-  assert.deepEqual(targets.get('worker:nested'), { sessionId: 'child', structuredWorkspace: 'project' })
+  assert.equal(targets.has('worker:nested'), false)
 })
 
 
@@ -75,17 +78,16 @@ test('local project and unlisted Bot chats use their own verified records, liste
 
 test('released Worker requires matching dispatch identity, host and chat workspace', () => {
   const target = (incarnation: string, workspace = 'project', host = 'local') => targetsFor(buildObservation({
-    now: 2000, bots: [], chats: [], worktrees: [], agents: [],
+    now: 2000, bots: [BOT_DEV], chats: CHATS, worktrees: [], agents: [],
     workers: [finishedWorker({ dispatchId: 'old', resource: { worktreeId: 'project' },
       agentTerminalHandle: null, projection: { host: { kind: host } } })],
-    dispatches: { old: { assignee_orca_session_id: 'child', creator_orca_session_id: 'parent', process_incarnation: incarnation } },
-    sessionModels: { child: { localWorkspace: workspace, provider: 'pi', model: null, createdAt: null } },
+    dispatches: { old: { assignee_orca_session_id: 'chat-task-dev', creator_orca_session_id: 'parent', process_incarnation: incarnation } },
+    sessionModels: { 'chat-task-dev': { localWorkspace: workspace, provider: 'pi', model: null, createdAt: null } },
   })).get('worker:old')
-  assert.deepEqual(target('structured:child'), { sessionId: 'child', structuredWorkspace: 'project' })
+  assert.equal(target('structured:chat-task-dev')?.botId, BOT_DEV.id)
   assert.equal(target('structured:parent'), undefined)
-  assert.equal(target('structured:child', 'moved'), undefined)
-  assert.equal(target('structured:child', 'project', 'remote'), undefined)
-  assert.equal(target(''), undefined)
+  assert.equal(target('structured:chat-task-dev', 'moved'), undefined)
+  assert.equal(target('structured:chat-task-dev', 'project', 'remote'), undefined)
 })
 
 test('structured sessions use only the verified workspace and never fall back to another chat', async () => {

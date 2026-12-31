@@ -14,6 +14,6 @@ orca plugin install . --environment local --json
 orca plugin open local.agent-session-monitor --panel monitor --environment local
 ```
 
-macOS 若找不到 orca 命令，请把每条命令开头的 orca 换为 `/Applications/Orca.app/Contents/Resources/bin/orca`。首次刷新可能需要几秒。项目与 Worker 结构化聊天仅打开工作区，需要手动选择聊天，其他平台未验证。
+macOS 若找不到 orca 命令，请把每条命令开头的 orca 换为 `/Applications/Orca.app/Contents/Resources/bin/orca`。首次刷新可能需要几秒。未列出的原生 Worker 聊天须在工作区手动选择。项目聊天仅打开已核验的工作区。其他平台尚待验证。
 
 本项目采用 MIT 许可，复用 Running Thread Board v0.5.7 的面板样式、图标、时间格式及部分采集与 Worker 谱系逻辑。原作者为 starkzheng，版权声明与许可全文见 LICENSE。原项目 https://github.com/iamroma/orca-running-thread-board/tree/v0.5.7

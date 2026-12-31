@@ -1,5 +1,5 @@
 import { assert, mountWorker, test } from 'orca/testing'
-import { makeObservation, observedSession } from './fixtures.ts'
+import { makeObservation, observedSession, observedWorker } from './fixtures.ts'
 import * as worker from './worker.ts'
 import { createMonitor } from './worker.ts'
 
@@ -62,6 +62,28 @@ test('a verified target replaces its disabled reason on the next delta', async (
   assert.equal(update?.workspaceOnly, true)
   assert.equal(update?.openReason, undefined)
   assert.deepEqual(await monitor.target(row.id), { sessionId: 'project', structuredWorkspace: 'verified' })
+})
+
+test('unlisted native Worker reports the host limit without opening its workspace', async () => {
+  const child = observedWorker('child', { status: 'working', creatorSessionId: 'parent',
+    assigneeSessionId: 'child-chat', structuredWorkspace: 'verified', terminalId: null })
+  const parent = observedSession('parent', { status: 'working' })
+  const monitor = createMonitor({
+    collect: async () => makeObservation({ workers: [child], sessions: [parent] }),
+  }, avatars)
+  const { snapshot } = await monitor.get()
+  const find = (rows: typeof snapshot.roots): (typeof snapshot.roots)[number] | undefined => {
+    for (const row of rows) {
+      if (row.id === 'worker:child') return row
+      const nested = find(row.children)
+      if (nested) return nested
+    }
+  }
+  const row = find(snapshot.roots)
+  assert.equal(row?.canView, false)
+  assert.equal(row?.workspaceOnly, false)
+  assert.ok(row?.openReason?.includes('原生聊天'))
+  assert.equal(await monitor.target('worker:child'), undefined)
 })
 
 test('delayed workspace publication restores once and leaves same-workspace hides alone', async () => {
