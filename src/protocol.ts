@@ -47,6 +47,7 @@ export type BoardViewNode = {
   workspaceOnly?: boolean
   canView: boolean
   openReason?: string
+  manualWorker?: { bot: string; chat: string }
   children: BoardViewNode[]
 }
 

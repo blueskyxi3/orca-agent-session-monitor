@@ -16,7 +16,8 @@ async function exercise() {
     ...node('bot:b', 'done'), initial: 'B', avatar: { key: 'mascot:A1:v1' },
     children: [
       { ...node('session:parent', 'done', at - 2 * 3_600_000), children: [
-        { ...node('worker:child', 'working'), sessionKey: 'child', children: [node('worker:grandchild', 'waiting')] },
+        { ...node('worker:child', 'working'), sessionKey: 'child', canView: false,
+          openReason: '宿主缺少入口', manualWorker: { bot: 'Dispatch Bot', chat: 'Parent Chat' }, children: [node('worker:grandchild', 'waiting')] },
       ] },
       { ...node('session:gone', 'done'), finishedAt: at }, { ...node('worker:q', 'queued'), canView: false, openReason: '缺少本机聊天记录。' },
       ...Array.from({ length: 32 }, (_, i) => node(`session:s${i}`, 'working')),
@@ -86,6 +87,11 @@ async function exercise() {
     part.click()
   }
   check(!opened.length && getComputedStyle(byId('worker:q').querySelector('.row')).cursor === 'default', 'unavailable row is actionable')
+  byId('worker:child').querySelector('.name').click()
+  check(document.querySelector('#open-status').textContent.includes('Dispatch Bot') &&
+    document.querySelector('#open-status').textContent.includes('Parent Chat'), 'manual path names the origin')
+  check(!opened.length && !JSON.parse(localStorage.getItem('monitor.view.v1')).opened?.['worker:child'],
+    'manual guide must not navigate or record an open')
   for (const selector of ['.ico svg', '.details', '.row', '.name']) {
     check(getComputedStyle(reference.querySelector(selector)).cursor === 'pointer', 'missing pointer on ' + selector)
     reference.querySelector(selector).dispatchEvent(new MouseEvent('click', { bubbles: true }))

@@ -162,12 +162,12 @@ export function startPanel(document, {
     return write(storage, VIEW_KEY, { ...view, expansion, otherExpanded, otherScroll })
   }
 
-  function toast(message) {
+  function toast(message, duration = 3000) {
     const status = get('open-status')
     text(status, message)
     status.classList.add('show')
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => status.classList.remove('show'), 3000)
+    toastTimer = setTimeout(() => status.classList.remove('show'), duration)
   }
 
   function reportViewed(saved) {
@@ -176,7 +176,16 @@ export function startPanel(document, {
   }
 
   async function open(node) {
-    if (disposed || !node.canView || node.openReason) return
+    if (disposed) return
+    if (node.manualWorker && !node.canView) {
+      const { bot, chat } = node.manualWorker
+      toast(t(
+        `在 Bot「${bot}」找到发起聊天「${chat}」，点输入框上方的工作者列表，再选择「${node.name}」。`,
+        `In Bot “${bot}”, open “${chat}”, then select “${node.name}” from the worker list above the composer.`,
+      ), 12000)
+      return
+    }
+    if (!node.canView || node.openReason) return
     if (opening) {
       queuedOpen = node
       return
@@ -385,10 +394,10 @@ export function startPanel(document, {
     card.icon.toggleAttribute('hidden', Boolean(picture))
     card.face?.toggleAttribute('hidden', !picture)
     if (picture) updateAvatar(card, picture)
-    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly, node.openReason])
+    const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly, node.openReason, node.manualWorker])
     if (card.signature !== signature) {
       card.signature = signature
-      card.name.disabled = task ? !node.canView || Boolean(node.openReason) : !expandable
+      card.name.disabled = task ? (!node.canView || Boolean(node.openReason)) && !node.manualWorker : !expandable
       card.row.classList.toggle('is-collapsed', expandable && !expanded)
       card.row.classList.toggle('is-done-node', task && node.status === 'done')
       card.line.classList.toggle('is-static', card.name.disabled)
@@ -404,7 +413,7 @@ export function startPanel(document, {
       card.toggle.disabled = !expandable
       card.toggle.setAttribute('aria-expanded', String(expanded))
       card.toggle.setAttribute('aria-label', `${expanded ? t('收起', 'Collapse') : t('展开', 'Expand')} ${node.name}`)
-      if (task) card.line.title = node.openReason ?? (node.workspaceOnly ? t('仅打开工作区，需手动选择聊天', 'Open workspace only') : t('在 Orca 中定位', 'Open in Orca'))
+      if (task) card.line.title = node.manualWorker ? t('查看手动定位步骤', 'Show manual navigation steps') : node.openReason ?? (node.workspaceOnly ? t('仅打开工作区，需手动选择聊天', 'Open workspace only') : t('在 Orca 中定位', 'Open in Orca'))
       text(card.name, node.name)
       text(card.kind, view.tree ? '' : kind)
       text(card.status, ownText)

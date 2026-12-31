@@ -66,7 +66,8 @@ test('a verified target replaces its disabled reason on the next delta', async (
 test('unlisted native Worker reports the host limit without opening its workspace', async () => {
   const child = observedWorker('child', { status: 'working', creatorSessionId: 'parent',
     assigneeSessionId: 'child-chat', structuredWorkspace: 'verified', terminalId: null })
-  const parent = observedSession('parent', { status: 'working' })
+  const parent = observedSession('parent', { status: 'working', chatId: 'parent',
+    listedChat: true, botName: 'Dispatch Bot', title: 'Parent Chat' })
   const monitor = createMonitor({
     collect: async () => makeObservation({ workers: [child], sessions: [parent] }),
   }, avatars)
@@ -81,6 +82,7 @@ test('unlisted native Worker reports the host limit without opening its workspac
   const row = find(snapshot.roots)
   assert.equal(row?.canView, false)
   assert.ok(row?.openReason?.includes('原生聊天'))
+  assert.deepEqual(row?.manualWorker, { bot: 'Dispatch Bot', chat: 'Parent Chat' })
   assert.equal(await monitor.target('worker:child'), undefined)
   const supported = createMonitor({
     collect: async () => makeObservation({ workers: [child], sessions: [parent] }),
@@ -88,6 +90,7 @@ test('unlisted native Worker reports the host limit without opening its workspac
   const enabled = find((await supported.get()).snapshot.roots)
   assert.equal(enabled?.canView, true)
   assert.equal(enabled?.openReason, undefined)
+  assert.equal(enabled?.manualWorker, undefined)
   assert.deepEqual(await supported.target('worker:child'), {
     nativeChat: true, sessionId: 'child-chat', worktreeId: 'verified',
   })

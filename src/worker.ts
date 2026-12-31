@@ -41,9 +41,17 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
       }
       const workerReasons = new Map(observation.workers.map(w =>
         ['worker:' + w.dispatchId, w.unavailableReason ?? (w.structuredWorkspace ? NO_CHAT_FOCUS : undefined)]))
+      const manualWorkers = new Map(observation.workers.flatMap(w => {
+        const parent = w.creatorSessionId && observation.sessionMeta[w.creatorSessionId]
+        if (w.status === 'done' || !w.structuredWorkspace || !w.assigneeSessionId ||
+            w.assigneeSessionId === w.creatorSessionId || !parent || !parent.listedChat ||
+            parent.chatId !== w.creatorSessionId || !parent.botName || !parent.title) return []
+        return [['worker:' + w.dispatchId, { bot: parent.botName, chat: parent.title }] as const]
+      }))
       const mark = (node: BoardSnapshot['roots'][number]) => {
         node.canView = targets.has(node.id)
         if (!node.canView && node.kind === 'worker') {
+          node.manualWorker = manualWorkers.get(node.id)
           node.openReason = workerReasons.get(node.id) ?? '未找到此 Worker 的独立聊天或存活终端。'
         }
         if (!node.canView && node.kind === 'session') {
