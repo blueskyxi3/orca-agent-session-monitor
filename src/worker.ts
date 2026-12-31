@@ -43,13 +43,12 @@ export function createMonitor(collector: Collector, avatars: ReturnType<typeof c
         ['worker:' + w.dispatchId, w.unavailableReason ?? (w.structuredWorkspace ? NO_CHAT_FOCUS : undefined)]))
       const mark = (node: BoardSnapshot['roots'][number]) => {
         node.canView = targets.has(node.id)
-        node.workspaceOnly = Boolean(targets.get(node.id)?.structuredWorkspace)
         if (!node.canView && node.kind === 'worker') {
           node.openReason = workerReasons.get(node.id) ?? '未找到此 Worker 的独立聊天或存活终端。'
         }
         if (!node.canView && node.kind === 'session') {
           const session = observation.sessionMeta[node.id.slice('session:'.length)]
-          node.openReason = session ? session.unavailableReason ?? '未找到匹配的 Bot 聊天或存活终端。'
+          node.openReason = session ? session.unavailableReason ?? (session.structuredWorkspace ? NO_CHAT_FOCUS : '未找到匹配的 Bot 聊天或存活终端。')
             : '仅用于展示派工上下文，未取得发起会话记录。'
         }
         node.children.forEach(mark)
@@ -167,9 +166,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       const target = await monitor.target(input.id)
       const ok = target && await navigate(target, cli, openBotChat, async terminalId =>
         orca.host.has('terminal.focus') && (await orca.host.call('terminal.focus', { terminalId })).focused,
-        async workspaceId => orca.host.has('workspace.open') && (await orca.host.call('workspace.open', { workspaceId })).opened,
         focusChat)
-      if (ok && target?.structuredWorkspace) return { ok: true, workspaceOnly: true }
       return ok ? { ok: true, openedAt: Date.now() } : { ok: false, reason: NO_TARGET }
     } catch (error) {
       return { ok: false, reason: diagnosticReason(error) }

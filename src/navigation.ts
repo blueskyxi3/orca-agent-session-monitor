@@ -2,9 +2,9 @@ import type { Observation } from './collector.ts'
 import type { OrcaCli } from './orca-cli.ts'
 import { asArray, str, type JsonObject } from './orca-values.ts'
 
-export type Target = { structuredWorkspace?: string; nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
+export type Target = { nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
 export const NO_TARGET = '宿主未提供此会话的精确跳转入口，或会话已离线。'
-export const NO_CHAT_FOCUS = '当前 Orca 无法定位此 Worker 的原生聊天。此操作需要支持精确原生聊天定位的宿主。'
+export const NO_CHAT_FOCUS = '当前 Orca 无法定位此原生聊天。此操作需要支持精确原生聊天定位的宿主。'
 
 export function targetsFor(observation: Observation, canFocusChat = false): Map<string, Target> {
   const targets = new Map<string, Target>()
@@ -14,27 +14,27 @@ export function targetsFor(observation: Observation, canFocusChat = false): Map<
     if (sessionId && session?.unlistedBotHomeChat && session.botId) {
       targets.set(key, { botId: session.botId, sessionId, verifyBotChat: true })
     } else if (!botId && sessionId && session?.structuredWorkspace) {
-      targets.set(key, canFocusChat
-        ? { nativeChat: true, sessionId, worktreeId: session.structuredWorkspace }
-        : { sessionId, structuredWorkspace: session.structuredWorkspace })
+      if (canFocusChat) targets.set(key, { nativeChat: true, sessionId, worktreeId: session.structuredWorkspace })
     } else if (botId || session?.terminalPane || terminalId) {
       targets.set(key, { botId, sessionId: sessionId ?? undefined, terminalId: terminalId ?? undefined, terminalPane: session?.terminalPane })
     }
   }
   for (const session of Object.values(observation.sessionMeta)) add('session:' + session.orcaSessionId, session.orcaSessionId)
   for (const worker of observation.workers) {
-    const { assigneeBotId, assigneeSessionId, assigneeTerminalPane } = worker
+    const { assigneeSessionId, assigneeTerminalPane } = worker
     if (assigneeSessionId && assigneeSessionId === worker.creatorSessionId) continue
-    if (canFocusChat && assigneeSessionId && worker.structuredWorkspace && !assigneeBotId) {
+    // Bot membership describes the dispatch, not the workspace that owns the chat.
+    if (worker.structuredWorkspace) {
+      if (!canFocusChat || !assigneeSessionId) continue
       targets.set('worker:' + worker.dispatchId, {
         nativeChat: true, sessionId: assigneeSessionId, worktreeId: worker.structuredWorkspace,
       })
       continue
     }
     const terminalId = worker.status !== 'done' ? worker.terminalId ?? undefined : undefined
-    if ((assigneeSessionId && (assigneeBotId || assigneeTerminalPane)) || terminalId) {
+    if ((assigneeSessionId && assigneeTerminalPane) || terminalId) {
       targets.set('worker:' + worker.dispatchId, {
-        botId: assigneeBotId, sessionId: assigneeSessionId ?? undefined, terminalPane: assigneeTerminalPane, terminalId,
+        sessionId: assigneeSessionId ?? undefined, terminalPane: assigneeTerminalPane, terminalId,
         worktreeId: worker.worktreeId ?? undefined,
       })
     }
@@ -43,7 +43,7 @@ export function targetsFor(observation: Observation, canFocusChat = false): Map<
 }
 
 export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: string, id: string) => Promise<unknown>,
-  focus: (id: string) => Promise<boolean>, openWorkspace?: (workspaceId: string) => Promise<boolean>,
+  focus: (id: string) => Promise<boolean>,
   focusChat?: (sessionId: string, worktreeId: string) => Promise<boolean>): Promise<boolean> {
   if (target.nativeChat) {
     if (!focusChat || !target.sessionId || !target.worktreeId) return false
@@ -53,7 +53,6 @@ export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: str
     if (matches.length > 1 || matches.some(row => (row.hostId && row.hostId !== 'local') || row.kind !== 'chat' || row.worktreeId !== target.worktreeId)) return false
     return focusChat(target.sessionId, target.worktreeId)
   }
-  if (target.structuredWorkspace && target.sessionId) return openWorkspace ? openWorkspace(target.structuredWorkspace) : false
   if (target.botId && target.sessionId) {
     if (target.verifyBotChat) {
       const result = await cli.run('botChats', { name: target.botId }) as JsonObject
