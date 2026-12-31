@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { buildObservation } from './collector.ts'
 import { agent, BOT_DEV, CHATS, WORKTREES, finishedWorker, makeObservation, observedSession, observedWorker } from './fixtures.ts'
-import { navigate, readWorkerHistory, targetsFor } from './navigation.ts'
+import { navigate, targetsFor } from './navigation.ts'
 import { diagnosticLabel, diagnosticReason } from './diagnostics.ts'
 
 test('a Worker maps only to its own verified chat or terminal', async () => {
@@ -65,10 +65,14 @@ test('native focus selects only the dispatched chat in its verified project and 
   const cli = { run: async () => ({ agents }) }
   assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async id => id === 'child'), true)
   assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async () => false), false)
-  for (const replacement of [{ worktreeId: 'moved' }, { hostId: 'remote' }, { kind: 'terminal' }, { orcaSessionId: 'other' }]) {
+  for (const replacement of [{ worktreeId: 'moved' }, { hostId: 'remote' }, { kind: 'terminal' }]) {
     const stale = { run: async () => ({ agents: [{ ...agent, ...replacement }] }) }
     assert.equal(await navigate(target, stale, unexpected, unexpected, unexpected, unexpected), false)
   }
+  const closed = { run: async () => ({ agents: [{ ...agent, orcaSessionId: 'other' }] }) }
+  assert.equal(await navigate(target, closed, unexpected, unexpected, unexpected,
+    async (id, workspace) => id === 'child' && workspace === 'project'), true)
+  assert.equal(await navigate(target, closed, unexpected, unexpected, unexpected, async () => false), false)
   child.assigneeSessionId = 'bot'
   assert.equal(targetsFor(observation, true).has('worker:nested'), false)
 })
@@ -146,39 +150,4 @@ test('an uncached Bot Home chat is opened only after an exact fresh match', asyn
   assert.equal(await navigate(target, read('chat-task-dev', sessionId), open, unexpected), true)
   assert.equal(await navigate(target, read('chat-task-dev'), unexpected, unexpected, unexpected), false)
   assert.equal(await navigate(target, read(sessionId, sessionId), unexpected, unexpected, unexpected), false)
-})
-
-test('finished native history uses its exact local dispatch and has no navigation side effect', async () => {
-  const worker = observedWorker('saved', {
-    status: 'done', taskId: 'task_saved', assigneeSessionId: 'child', terminalId: null,
-    structuredWorkspace: 'project', historyWorkspace: 'project',
-  })
-  const observation = makeObservation({ workers: [worker] })
-  assert.equal(targetsFor(observation, true).get('worker:saved')?.nativeChat, true)
-  const target = targetsFor(observation).get('worker:saved')!
-  const projection = { dispatchId: 'saved', taskId: 'task_saved', workspace: { id: 'project' }, host: { kind: 'local' } }
-  const read = (overrides: object = {}) => ({
-    run: async (command: string, params?: object) => {
-      assert.equal(command, 'workerRead')
-      assert.deepEqual(params, { dispatchId: 'saved' })
-      return {
-        dispatchId: 'saved', projection, source: 'transcript',
-        transcript: { messages: [{ role: 'assistant', blocks: [
-          { type: 'tool-result', output: 'excluded' },
-          { type: 'text', text: '<em>plain text</em>' },
-        ] }] },
-        ...overrides,
-      }
-    },
-  })
-  assert.deepEqual(await readWorkerHistory(target.history!, read()), {
-    dispatchId: 'saved', messages: [{ role: 'assistant', text: '<em>plain text</em>' }],
-  })
-  for (const invalid of [
-    { source: 'terminal' }, { dispatchId: 'other' }, { transcript: {} },
-    { projection: { ...projection, taskId: 'other' } },
-    { projection: { ...projection, workspace: { id: 'other' } } },
-    { projection: { ...projection, host: { kind: 'remote' } } },
-  ]) assert.equal(await readWorkerHistory(target.history!, read(invalid)), null)
-  assert.equal(targetsFor(makeObservation({ workers: [{ ...worker, status: 'working' }] })).has('worker:saved'), false)
 })

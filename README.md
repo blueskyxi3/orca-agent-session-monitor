@@ -1,6 +1,6 @@
 # 会话监控 · Agent Session Monitor
 
-> 本地开发版 v0.7.6，未发布。下方安装命令和图示对应公开版 v0.6.6。
+> 本地开发版 v0.7.7，未发布。下方安装命令和图示对应公开版 v0.6.6。
 
 在 Orca 右栏查看多个 Bot 和项目的会话进度，先处理需要你决定的事项，再沿依赖树查看任务交给了谁。
 
@@ -91,5 +91,3 @@ node --experimental-strip-types tests/live-smoke.mjs
 ## 许可与致谢 · License and credits
 
 Orca 是历史状态的来源。已结束的任务显示最近 7 天的可见记录，受本机 CLI 可见性及宿主保留策略约束。面板布局、样式、SVG 图标、时间格式及采集与 Worker 谱系逻辑复用自 [Running Thread Board v0.5.7](https://github.com/iamroma/orca-running-thread-board/tree/v0.5.7)，许可见 [LICENSE](LICENSE)。
-
-无法聚焦原生聊天的已完成本机 Worker 可尝试打开「只读历史」。插件按原派工 ID 读取一页会话文本，复用同一会话的派工可能显示重叠内容。此操作不激活聊天，也不计入「最近打开」或已查看状态。

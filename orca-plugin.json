@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-session-monitor",
   "name": "会话监控 · Agent Session Monitor",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "description": "在 Orca 右栏查看多个 Bot 和项目的会话进度，找出等你确认的任务。按时间、关键词或 Agent 筛选，切换依赖树追踪跨 Bot 派工。",
   "engines": {
     "orca": ">=1.4.326"

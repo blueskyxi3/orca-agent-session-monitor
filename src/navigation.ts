@@ -2,9 +2,9 @@ import type { Observation } from './collector.ts'
 import type { OrcaCli } from './orca-cli.ts'
 import { asArray, str, type JsonObject } from './orca-values.ts'
 
-export type Target = { history?: { dispatchId: string; taskId: string; workspace: string }; structuredWorkspace?: string; nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
+export type Target = { structuredWorkspace?: string; nativeChat?: boolean; verifyBotChat?: boolean; botId?: string; sessionId?: string; terminalId?: string; terminalPane?: boolean; worktreeId?: string }
 export const NO_TARGET = '宿主未提供此会话的精确跳转入口，或会话已离线。'
-export const NO_CHAT_FOCUS = '当前 Orca 无法定位此 Worker 的原生聊天。请在其工作区手动选择聊天标签。'
+export const NO_CHAT_FOCUS = '当前 Orca 无法定位此 Worker 的原生聊天。此操作需要支持精确原生聊天定位的宿主。'
 
 export function targetsFor(observation: Observation, canFocusChat = false): Map<string, Target> {
   const targets = new Map<string, Target>()
@@ -35,41 +35,21 @@ export function targetsFor(observation: Observation, canFocusChat = false): Map<
         botId: assigneeBotId, sessionId: assigneeSessionId ?? undefined, terminalPane: assigneeTerminalPane, terminalId,
         worktreeId: worker.worktreeId ?? undefined,
       })
-    } else if (worker.status === 'done' && worker.taskId && worker.historyWorkspace) {
-      targets.set('worker:' + worker.dispatchId, {
-        history: { dispatchId: worker.dispatchId, taskId: worker.taskId, workspace: worker.historyWorkspace },
-      })
     }
   }
   return targets
 }
 
-export async function readWorkerHistory(target: NonNullable<Target['history']>, cli: OrcaCli) {
-  const result = await cli.run('workerRead', { dispatchId: target.dispatchId }) as JsonObject
-  const projection = result.projection
-  if (result.source !== 'transcript' || result.dispatchId !== target.dispatchId
-    || projection?.dispatchId !== target.dispatchId || projection?.taskId !== target.taskId
-    || projection?.host?.kind !== 'local' || projection?.workspace?.id !== target.workspace) return null
-  const messages = asArray<JsonObject>(result.transcript?.messages).slice(0, 12).flatMap(message => {
-    if (message.role !== 'user' && message.role !== 'assistant') return []
-    const text = asArray<JsonObject>(message.blocks)
-      .filter(block => block.type === 'text' && typeof block.text === 'string')
-      .map(block => block.text.slice(0, 3000)).join('\n').slice(0, 3000)
-    return text.trim() ? [{ role: message.role, text }] : []
-  })
-  return messages.length ? { dispatchId: target.dispatchId, messages } : null
-}
-
 export async function navigate(target: Target, cli: OrcaCli, openChat: (bot: string, id: string) => Promise<unknown>,
   focus: (id: string) => Promise<boolean>, openWorkspace?: (workspaceId: string) => Promise<boolean>,
-  focusChat?: (sessionId: string) => Promise<boolean>): Promise<boolean> {
+  focusChat?: (sessionId: string, worktreeId: string) => Promise<boolean>): Promise<boolean> {
   if (target.nativeChat) {
     if (!focusChat || !target.sessionId || !target.worktreeId) return false
     const result = await cli.run('agentList') as JsonObject
     const matches = asArray<JsonObject>(result.agents).filter(row =>
-      row.orcaSessionId === target.sessionId && (!row.hostId || row.hostId === 'local'))
-    if (matches.length !== 1 || matches[0].kind !== 'chat' || matches[0].worktreeId !== target.worktreeId) return false
-    return focusChat(target.sessionId)
+      row.orcaSessionId === target.sessionId)
+    if (matches.length > 1 || matches.some(row => (row.hostId && row.hostId !== 'local') || row.kind !== 'chat' || row.worktreeId !== target.worktreeId)) return false
+    return focusChat(target.sessionId, target.worktreeId)
   }
   if (target.structuredWorkspace && target.sessionId) return openWorkspace ? openWorkspace(target.structuredWorkspace) : false
   if (target.botId && target.sessionId) {

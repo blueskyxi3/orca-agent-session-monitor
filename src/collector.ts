@@ -100,7 +100,6 @@ export type ObservedSession = {
 }
 
 export type ObservedWorker = {
-  historyWorkspace?: string
   projectName?: string
   unavailableReason?: string
   structuredWorkspace?: string
@@ -775,8 +774,6 @@ export function buildObservation(input: ObservationInput): Observation {
         : !workspace ? '未取得此 Worker 对应的本机聊天记录。'
         : !structured ? '缺少可核验的结构化聊天或工作区信息。' : undefined,
       structuredWorkspace: structured && local && consistent ? workspace : undefined,
-      historyWorkspace: structured && local && consistent && assigneeSessionId && assigneeSessionId !== creatorSessionId
-        ? worktreeId ?? workspace : undefined,
       assigneeBotId: local && consistent && assigneeChat ? botsByName.get(assigneeChat.botName)?.id : undefined,
       assigneeTerminalPane: local && consistent && !dispatched && !structured && assigneeAgentRow?.kind === 'terminal' && Boolean(str(assigneeAgentRow.paneKey)),
     })
