@@ -49,7 +49,7 @@ test('avatar and page handlers reject unknown IDs and invalid offsets', async ()
 
 test('a verified target replaces its disabled reason on the next delta', async () => {
   const session = observedSession('project', { unavailableReason: '未取得可核验的本机聊天记录。' })
-  const monitor = createMonitor({ collect: async () => makeObservation({ sessions: [session] }) }, avatars)
+  const monitor = createMonitor({ collect: async () => makeObservation({ sessions: [session] }) }, avatars, undefined, true)
   const first = await monitor.get()
   const row = first.snapshot.roots[0].children[0]
   assert.equal(row.canView, false)
@@ -59,9 +59,8 @@ test('a verified target replaces its disabled reason on the next delta', async (
   assert.ok('delta' in next && next.delta)
   const update = next.delta.upsert.find(item => item.id === row.id)
   assert.equal(update?.canView, true)
-  assert.equal(update?.workspaceOnly, true)
   assert.equal(update?.openReason, undefined)
-  assert.deepEqual(await monitor.target(row.id), { sessionId: 'project', structuredWorkspace: 'verified' })
+  assert.deepEqual(await monitor.target(row.id), { nativeChat: true, sessionId: 'project', worktreeId: 'verified' })
 })
 
 test('unlisted native Worker reports the host limit without opening its workspace', async () => {
@@ -81,7 +80,6 @@ test('unlisted native Worker reports the host limit without opening its workspac
   }
   const row = find(snapshot.roots)
   assert.equal(row?.canView, false)
-  assert.equal(row?.workspaceOnly, false)
   assert.ok(row?.openReason?.includes('原生聊天'))
   assert.equal(await monitor.target('worker:child'), undefined)
   const supported = createMonitor({
@@ -89,7 +87,6 @@ test('unlisted native Worker reports the host limit without opening its workspac
   }, avatars, undefined, true)
   const enabled = find((await supported.get()).snapshot.roots)
   assert.equal(enabled?.canView, true)
-  assert.equal(enabled?.workspaceOnly, false)
   assert.equal(enabled?.openReason, undefined)
   assert.deepEqual(await supported.target('worker:child'), {
     nativeChat: true, sessionId: 'child-chat', worktreeId: 'verified',

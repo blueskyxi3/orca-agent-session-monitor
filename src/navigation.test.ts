@@ -14,11 +14,11 @@ test('a Worker maps only to its own verified chat or terminal', async () => {
     ],
   }))
   assert.equal(targets.has('worker:none'), false)
-  const target = targets.get('worker:own')!
-  const cli = { run: async () => { throw new Error('Unexpected CLI read') } }
-  const focus = async () => { throw new Error('Unexpected terminal focus') }
-  assert.equal(await navigate(target, cli, async (_bot, id) => ({ sessionId: id, focused: true }), focus), true)
-  assert.equal(await navigate(target, cli, async () => ({ sessionId: 'parent', focused: true }), focus), false)
+  assert.equal(targets.has('worker:own'), false)
+  const ordinary = targets.get('session:parent')!
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected fallback') }
+  assert.equal(await navigate(ordinary, { run: unexpected }, async (_bot, id) => ({ sessionId: id, focused: true }), unexpected), true)
+  assert.equal(await navigate(ordinary, { run: unexpected }, async () => ({ sessionId: 'own', focused: true }), unexpected), false)
 })
 
 test('live terminal focus rejects another session or a terminal in another workspace', async () => {
@@ -63,12 +63,16 @@ test('native focus selects only the dispatched chat in its verified project and 
   const agent = { kind: 'chat', orcaSessionId: 'child', worktreeId: 'project', hostId: 'local' }
   const agents = [{ ...agent, orcaSessionId: 'sibling' }, { ...agent, orcaSessionId: 'bot', worktreeId: 'home' }, agent]
   const cli = { run: async () => ({ agents }) }
-  assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async id => id === 'child'), true)
-  assert.equal(await navigate(target, cli, unexpected, unexpected, unexpected, async () => false), false)
-  for (const replacement of [{ worktreeId: 'moved' }, { hostId: 'remote' }, { kind: 'terminal' }, { orcaSessionId: 'other' }]) {
+  assert.equal(await navigate(target, cli, unexpected, unexpected, async id => id === 'child'), true)
+  assert.equal(await navigate(target, cli, unexpected, unexpected, async () => false), false)
+  for (const replacement of [{ worktreeId: 'moved' }, { hostId: 'remote' }, { kind: 'terminal' }]) {
     const stale = { run: async () => ({ agents: [{ ...agent, ...replacement }] }) }
-    assert.equal(await navigate(target, stale, unexpected, unexpected, unexpected, unexpected), false)
+    assert.equal(await navigate(target, stale, unexpected, unexpected, unexpected), false)
   }
+  const closed = { run: async () => ({ agents: [{ ...agent, orcaSessionId: 'other' }] }) }
+  assert.equal(await navigate(target, closed, unexpected, unexpected,
+    async (id, workspace) => id === 'child' && workspace === 'project'), true)
+  assert.equal(await navigate(target, closed, unexpected, unexpected, async () => false), false)
   child.assigneeSessionId = 'bot'
   assert.equal(targetsFor(observation, true).has('worker:nested'), false)
 })
@@ -90,10 +94,10 @@ test('local project and unlisted Bot chats use their own verified records, liste
       moved: model('other'), remote: model('folder:bot-dev'),
     },
   }))
-  assert.deepEqual(targets.get('session:direct'), { sessionId: 'direct', structuredWorkspace: 'folder:direct' })
-  assert.deepEqual(targets.get('session:side'), { sessionId: 'side', structuredWorkspace: 'wt-dev-1' })
+  assert.equal(targets.has('session:direct'), false)
+  assert.equal(targets.has('session:side'), false)
   assert.equal(targets.get('session:chat-task-dev')?.botId, BOT_DEV.id)
-  assert.equal(targets.size, 3)
+  assert.equal(targets.size, 1)
 })
 
 test('released Worker requires matching dispatch identity, host and chat workspace', () => {
@@ -103,18 +107,76 @@ test('released Worker requires matching dispatch identity, host and chat workspa
       agentTerminalHandle: null, projection: { host: { kind: host } } })],
     dispatches: { old: { assignee_orca_session_id: 'chat-task-dev', creator_orca_session_id: 'parent', process_incarnation: incarnation } },
     sessionModels: { 'chat-task-dev': { localWorkspace: workspace, provider: 'pi', model: null, createdAt: null } },
-  })).get('worker:old')
-  assert.equal(target('structured:chat-task-dev')?.botId, BOT_DEV.id)
+  }), true).get('worker:old')
+  assert.deepEqual(target('structured:chat-task-dev'), { nativeChat: true, worktreeId: 'project', sessionId: 'chat-task-dev' })
   assert.equal(target('structured:parent'), undefined)
   assert.equal(target('structured:chat-task-dev', 'moved'), undefined)
   assert.equal(target('structured:chat-task-dev', 'project', 'remote'), undefined)
 })
 
-test('structured sessions use only the verified workspace and never fall back to another chat', async () => {
-  const target = { sessionId: 'child', structuredWorkspace: 'folder:direct', botId: 'parent', terminalId: 'other' }
+test('cross-Bot Workers never use Bot Home, including when exact focus is unavailable or rejected', async () => {
+  const worker = observedWorker('child', { assigneeSessionId: 'child', assigneeBotId: 'other-bot',
+    creatorSessionId: 'parent', structuredWorkspace: 'project', terminalId: null })
+  const observation = makeObservation({ workers: [worker] })
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected fallback') }
+  for (const status of ['working', 'queued', 'waiting', 'done'] as const) {
+    worker.status = status
+    assert.equal(targetsFor(observation).has('worker:child'), false)
+    const target = targetsFor(observation, true).get('worker:child')!
+    assert.deepEqual(target, { nativeChat: true, sessionId: 'child', worktreeId: 'project' })
+    assert.equal(await navigate(target, { run: async () => ({ agents: [] }) }, unexpected, unexpected, async () => false), false)
+  }
+  worker.structuredWorkspace = undefined
+  assert.equal(targetsFor(observation, true).has('worker:child'), false)
+})
+
+test('an uncached Bot Home chat is opened only after an exact fresh match', async () => {
+  const sessionId = 'fresh-bot-chat'
+  const observation = buildObservation({
+    now: 2000, bots: [BOT_DEV], chats: CHATS, worktrees: WORKTREES, workers: [],
+    agents: [agent({ orcaSessionId: sessionId, title: '修复登录问题' })],
+    sessionModels: {
+      [sessionId]: { localWorkspace: 'folder:bot-dev', provider: 'pi', model: null, createdAt: null },
+    },
+  })
+  const target = targetsFor(observation).get('session:' + sessionId)!
+  assert.deepEqual(target, { botId: BOT_DEV.id, sessionId, verifyBotChat: true })
   const unexpected = async (): Promise<never> => { throw new Error('unexpected navigation') }
-  const cli = { run: unexpected }
-  assert.equal(await navigate(target, cli, unexpected, unexpected), false)
-  assert.equal(await navigate(target, cli, unexpected, unexpected, async () => false), false)
-  assert.equal(await navigate(target, cli, unexpected, unexpected, async id => id === 'folder:direct'), true)
+  const open = async (botId: string, id: string) => {
+    assert.equal(botId, BOT_DEV.id)
+    assert.equal(id, sessionId)
+    return { sessionId: id, focused: true }
+  }
+  const read = (...ids: string[]) => ({
+    run: async (command: string, params?: Record<string, unknown>) => {
+      assert.equal(command, 'botChats')
+      assert.deepEqual(params, { name: BOT_DEV.id })
+      return { chats: ids.map(id => ({ id, title: '修复登录问题' })) }
+    },
+  })
+  assert.equal(await navigate(target, read('chat-task-dev', sessionId), open, unexpected), true)
+  assert.equal(await navigate(target, read('chat-task-dev'), unexpected, unexpected), false)
+  assert.equal(await navigate(target, read(sessionId, sessionId), unexpected, unexpected), false)
+})
+
+test('native chat navigation binds the exact session and workspace across visible statuses', async () => {
+  const workerStatuses = ['working', 'waiting', 'queued', 'done'] as const
+  const sessionStatuses = ['working', 'waiting', 'waiting_external', 'done'] as const
+  const workspace = 'verified-project'
+  const workers = workerStatuses.map(status => observedWorker(status, {
+    status, assigneeSessionId: 'worker-' + status, structuredWorkspace: workspace, terminalId: null,
+  }))
+  const sessionMeta = Object.fromEntries(sessionStatuses.map(status => {
+    const id = 'direct-' + status
+    return [id, observedSession(id, { status, structuredWorkspace: workspace, botId: null })]
+  }))
+  const absent = { run: async () => ({ agents: [] }) }
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected fallback') }
+  const targets = targetsFor(makeObservation({ workers, sessionMeta }), true)
+  const expectExact = [...workerStatuses.map(status => ['worker:' + status, 'worker-' + status]),
+    ...sessionStatuses.map(status => ['session:direct-' + status, 'direct-' + status])]
+  for (const [row, exact] of expectExact) {
+    assert.equal(await navigate(targets.get(row)!, absent, unexpected, unexpected,
+      async (id, worktree) => id === exact && worktree === workspace), true)
+  }
 })

@@ -195,12 +195,19 @@ export function startPanel(document, {
         return
       }
       if (result?.ok && Number.isFinite(result.openedAt)) {
+        const previous = cards.get(view.selected)
+        const current = cards.get(node.id)
         view.selected = node.id
         view.opened[node.id] = result.openedAt
         const completed = node.status === 'done' && node.finishedAt
         if (completed) view.seen[node.id] = Math.max(view.seen[node.id] ?? 0, node.finishedAt)
         const saved = saveView()
-        render()
+        // Only these views use seen/opened to determine membership or counts.
+        if (view.filter === 'done' || (view.filter === 'recent' && view.mode === 'opened')) render()
+        else if (previous !== current) {
+          if (previous) previous.line.ariaCurrent = 'false'
+          if (current) current.line.ariaCurrent = 'true'
+        }
         if (completed) reportViewed(saved)
       } else {
         toast((result?.reason ?? t('无法定位该会话。', 'This session could not be opened.')) + t(' 插件未标记，未同步。', ' Not marked or synced.'))
@@ -372,11 +379,11 @@ export function startPanel(document, {
       : task ? [node.agent, node.waitNote, node.selfRunning && node.status !== 'working' ? t('自身仍在运行', 'Still running') : '', node.where, seen, node.openReason].filter(Boolean).join(' · ') : node.where ?? ''
     card.row.classList.toggle('dependency', Boolean(view.tree))
     card.symbol.classList.toggle('running', task && node.status === 'working' && node.selfRunning !== false && !node.finishedAt)
-    card.identity.hidden = !view.tree
+    card.identity.toggleAttribute('hidden', !view.tree)
     if (view.tree) text(card.identity, identity)
     const picture = node.kind === 'bot' ? node : item.bot
-    card.icon.hidden = Boolean(picture)
-    if (card.face) card.face.hidden = !picture
+    card.icon.toggleAttribute('hidden', Boolean(picture))
+    card.face?.toggleAttribute('hidden', !picture)
     if (picture) updateAvatar(card, picture)
     const signature = JSON.stringify([view.tree, level, match, expandable, expanded, node.name, kind, ownText, activeText, details, view.language, node.canView, node.workspaceOnly, node.openReason])
     if (card.signature !== signature) {
@@ -466,7 +473,8 @@ export function startPanel(document, {
         t('会话 ', '') + least + today.sessions + t('', today.sessions === 1 ? ' session' : ' sessions'),
       ]
       if (sec != null) parts.push(t('Worker 耗时中位数 ', 'median Worker time ') + fmtDur(sec < 60 ? sec : Math.round(sec / 60) * 60))
-      get('today').replaceChildren(...parts.flatMap((part, i) => {
+      const summary = get('today')
+      if (summary.textContent !== parts.join(' · ')) summary.replaceChildren(...parts.flatMap((part, i) => {
         const span = document.createElement('span')
         text(span, part)
         return i ? [' · ', span] : [span]
@@ -479,12 +487,14 @@ export function startPanel(document, {
     text(get('unread').querySelector('span'), t('完成后未查看', 'Unseen after completion'))
     text(get('unread').querySelector('b'), String(unread.length))
     get('read-all').hidden = !unread.length
-    get('read-all').innerHTML = SVG.checks + t('标为已查看', 'Mark viewed')
+    const markLabel = t('标为已查看', 'Mark viewed')
+    if (get('read-all').textContent !== markLabel) get('read-all').innerHTML = SVG.checks + markLabel
     const dark = root.dataset.theme === 'dark'
     const showSearch = view.search
     const anyExpanded = rows.some(row => row.expanded)
     function action(id, label, content) {
       const button = get(id)
+      if (button.title === label) return
       button.title = label
       button.setAttribute('aria-label', label)
       button.innerHTML = content
@@ -527,7 +537,8 @@ export function startPanel(document, {
     const focused = document.activeElement
     const shown = new Set(rows.map(item => item.node.id))
     const viewportTop = scroller.getBoundingClientRect().top
-    const anchor = hasViewport && [...list.children].find(row => shown.has(row.dataset.id) && row.getBoundingClientRect().bottom > viewportTop)
+    // At the start, keep the newest row visible even when activity promotes it.
+    const anchor = hasViewport && top > 0 && [...list.children].find(row => shown.has(row.dataset.id) && row.getBoundingClientRect().bottom > viewportTop)
     const offset = anchor ? anchor.getBoundingClientRect().top - viewportTop : 0
     for (const row of [...list.children]) {
       if (shown.has(row.dataset.id)) continue
@@ -549,7 +560,11 @@ export function startPanel(document, {
       const card = cards.get(id) ?? makeCard(item.node)
       cards.set(id, card)
       updateCard(item, card)
-      if (cursor !== card.row) list.insertBefore(card.row, cursor)
+      if (cursor !== card.row) {
+        // Keep focus and running animations intact when activity reorders rows.
+        if (card.row.isConnected && list.moveBefore) list.moveBefore(card.row, cursor)
+        else list.insertBefore(card.row, cursor)
+      }
       cursor = card.row.nextElementSibling
     }
     if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true })
@@ -583,6 +598,8 @@ export function startPanel(document, {
     if (timer) cancel(timer)
     inFlight = fetchBoard().then(answer => {
       if (disposed) return
+      const generation = (answer?.delta ?? answer?.snapshot)?.generatedAt
+      if (answer?.ok && snapshot && generation < snapshot.generatedAt) return
       failed = !answer?.ok || (!answer.delta && !answer.snapshot?.roots?.length && snapshot?.roots.length && answer.warnings?.length > 0)
       if (failed) return
       if (!answer.delta && !Array.isArray(answer.snapshot?.roots)) throw new Error()
