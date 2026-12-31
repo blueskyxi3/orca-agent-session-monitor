@@ -1,6 +1,6 @@
 # 会话监控 · Agent Session Monitor
 
-> 本地开发版 v0.7.8，未发布。下方安装命令和图示对应公开版 v0.6.6。
+> 本地开发版 v0.7.9，未发布。下方安装命令和图示对应公开版 v0.6.6。
 
 在 Orca 右栏查看多个 Bot 和项目的会话进度，先处理需要你决定的事项，再沿依赖树查看任务交给了谁。
 
@@ -20,11 +20,11 @@ orca plugin install blueskyxi3/orca-agent-session-monitor@v0.6.6 --environment l
 
 1. 核对来源和权限。若返回 `approval_required`，在原命令末尾添加 `--approve` 和本次返回的 `approvalFingerprint` 后重试。
 2. 在右侧活动栏点击 **会话监控**。先看 **等你处理**，或在 **运行中** 点击右上角的依赖树图标。
-3. 普通 Bot 聊天和存活终端可直接定位。项目聊天和原生 Worker 需要宿主支持精确定位。Orca 1.4.328 缺少该接口，需手动选择原会话。插件不会只切工作区，也不会把定位失败记为已查看。
+3. 普通 Bot 聊天和存活终端可直接定位。项目聊天和原生 Worker 需要宿主支持精确定位。Orca 1.4.329 缺少该接口。能核实派工 Bot 和父聊天的未完成 Worker 可点击查看手动定位步骤。插件不会只切工作区，也不会把定位失败记为已查看。
 
 1. Review the source and permissions below. If Orca returns `approval_required`, append `--approve` followed by the returned `approvalFingerprint` to the command and run it again.
 2. Open **会话监控** in the right activity bar. Select **EN** for English. Check **Needs you**, or choose **Running** and select the tree icon.
-3. Listed Bot chats and live terminals open directly. Project chats and native Workers require exact chat navigation. On Orca 1.4.328, select the original chat manually. The monitor never switches only the workspace or records a failed navigation as viewed.
+3. Listed Bot chats and live terminals open directly. Project chats and native Workers require exact chat navigation. On Orca 1.4.329, eligible Worker rows show manual navigation steps when clicked. The monitor never switches only the workspace or records a failed navigation as viewed.
 
 ## 使用示例 · Examples
 
