@@ -103,6 +103,8 @@ declare module 'orca' {
     'board.progress': number
   }
   interface PluginRequests {
+    'board.readChoices': { input: {}; output: { token: string; label: string }[] }
+    'board.readWorkspace': { input: { token: string }; output: 'clear' | 'unavailable' | 'changed' | 'unread' | 'unknown' }
     'board.workspace': { input: {}; output: string | null }
     'board.restore': { input: { previous: string; navigating: boolean }; output: boolean }
     'board.get': { input: { since?: number }; output: Packet }

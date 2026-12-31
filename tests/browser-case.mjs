@@ -218,7 +218,7 @@ async function exercise() {
   search.value = 'unmatched query'
   search.dispatchEvent(new Event('input'))
   check(!byId('session:s20'), 'search did not filter the list')
-  check(!filter('recent').disabled && filter('done').disabled, 'empty tile states')
+  check(!filter('recent').disabled && !filter('done').disabled && filter('working').disabled, 'empty tile states')
   search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   check(!search.value && byId('session:s20'), 'Escape must clear search')
   document.querySelector('#search-toggle').click()
@@ -258,6 +258,11 @@ async function exercise() {
   const mount = () => startPanel(document, { storage: localStorage, now: () => at, pollMs: 60_000,
     request: async (method, input) => {
       calls.push(method)
+      if (method === 'board.readChoices') return [{ token: '1:0', label: 'Shared · Atlas' }]
+      if (method === 'board.readWorkspace') {
+        if (input.token !== '1:0') throw new Error('wrong token')
+        return 'unread'
+      }
       if (method === 'board.get') return boardRead
       if (input.id === 'worker:workspace') return { ok: true, workspaceOnly: true }
       return { ok: input.id !== 'session:fail', openedAt: at }
@@ -268,7 +273,7 @@ async function exercise() {
   check(document.querySelectorAll('[data-filter]').length === 5 && !filter('workspaces'), 'five cards')
   check(state().filter === 'done' && state().range === 'week' && state().selected === 'session:old' &&
     !state().expansion.workspaces && !JSON.parse(localStorage.getItem('monitor.snapshot.v1')).workspaceUnread, 'migration')
-  check(byId('session:old') && unseen() === '3' && !document.querySelector('#scope-note').hidden, 'completed expansion and seen')
+  check(byId('session:old') && unseen() === '3' && !document.querySelector('#scope-note'), 'completed expansion and seen')
   document.querySelector('#unread').click()
   check(!byId('session:old') && byId('session:ok'), 'plugin-only filter')
   panel.stop()
@@ -283,11 +288,20 @@ async function exercise() {
   }
   check(unseen() === '2' && byId('session:fail') && byId('worker:workspace') && !byId('session:ok') &&
     state().selected === 'session:ok', 'only verified navigation marks viewed')
+  check(document.querySelector('#open-status').textContent.includes('不支持按会话'), 'no false sync claim')
   const beforeBatch = calls.length
+  document.querySelector('#search-toggle').click()
+  const batchQuery = document.querySelector('#search-query')
+  batchQuery.value = 'session:fail'
+  batchQuery.dispatchEvent(new Event('input'))
+  document.querySelector('#read-all').click()
+  check(state().seen['session:fail'] && !state().seen['worker:workspace'], 'filtered-out completion was marked')
+  document.querySelector('#search-toggle').click()
+  check(unseen() === '1', 'filtered completion lost')
   document.querySelector('#read-all').click()
   check(unseen() === '0' && calls.length === beforeBatch && Object.keys(state().seen).length === 4, 'local batch only')
   filter('recent').click()
-  check(document.querySelector('#done').hidden && document.querySelector('#scope-note').hidden, 'done controls leaked')
+  check(document.querySelector('#done').hidden && !document.querySelector('#scope-note'), 'done controls leaked')
   filter('done').click()
   check(byId('session:old') && unseen() === '0' && !state().unreadOnly, 'return to done')
   document.querySelector('#unread').click()
@@ -300,6 +314,23 @@ async function exercise() {
     check(unseen() === String(i) && Boolean(byId('session:ok')) === Boolean(i), 'new completion on delta')
   }
   check(calls.every(method => ['board.get', 'board.open'].includes(method)), 'unexpected host action')
+  const views = JSON.stringify(state().seen)
+  const button = id => document.querySelector('#workspace-' + id)
+  button('action').click()
+  await tick()
+  check(button('dialog').open && button('confirm').disabled && !button('choice').value, 'must select explicitly')
+  button('cancel').click()
+  check(!calls.includes('board.readWorkspace'), 'cancelled workspace action')
+  button('action').click()
+  await tick()
+  button('choice').selectedIndex = 1
+  button('choice').dispatchEvent(new Event('change'))
+  check(button('warning').textContent.includes('Shared') && button('warning').textContent.includes('筛选外'), 'scope warning')
+  button('confirm').click()
+  button('confirm').click()
+  await tick()
+  check(calls.filter(m => m === 'board.readWorkspace').length === 1 && JSON.stringify(state().seen) === views &&
+    document.querySelector('#open-status').textContent.includes('仍有未读'), 'workspace action must not retry or mark plugin views')
   panel.stop()
 
   // Replay a slow navigation with a refresh arriving before the host hides the panel.

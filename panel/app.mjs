@@ -63,7 +63,7 @@ function read(storage, key) {
 }
 
 function write(storage, key, value) {
-  try { storage?.setItem(key, JSON.stringify(value)) } catch { /* The board can run without storage. */ }
+  try { storage?.setItem(key, JSON.stringify(value)); return Boolean(storage) } catch { return false }
 }
 
 function text(element, value) {
@@ -159,7 +159,7 @@ export function startPanel(document, {
     for (const id of Object.keys(view.opened)) {
       if (view.opened[id] < now() - 12 * 3_600_000) delete view.opened[id]
     }
-    write(storage, VIEW_KEY, { ...view, expansion, otherExpanded, otherScroll })
+    return write(storage, VIEW_KEY, { ...view, expansion, otherExpanded, otherScroll })
   }
 
   function toast(message) {
@@ -168,6 +168,11 @@ export function startPanel(document, {
     status.classList.add('show')
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => status.classList.remove('show'), 3000)
+  }
+
+  function reportViewed(saved) {
+    toast(saved ? t('插件已标为已查看。Orca 不支持按会话精确同步。', 'Viewed in this plugin. Orca does not support per-session read sync.')
+      : t('仅本次面板有效，保存失败。未同步 Orca。', 'Only in this panel. Save failed. No Orca sync.'))
   }
 
   async function open(node) {
@@ -186,20 +191,22 @@ export function startPanel(document, {
       const result = await request('board.open', { id: node.id })
       if (disposed) return
       if (result?.ok && result.workspaceOnly) {
-        toast(t('已打开工作区，请在其中选择聊天。', 'Workspace opened. Select the chat there.'))
+        toast(t('仅打开工作区，插件未标记。Orca 可能自动清除未读。', 'Workspace only. Not marked in plugin. Orca may clear unread on open.'))
         return
       }
       if (result?.ok && Number.isFinite(result.openedAt)) {
         view.selected = node.id
         view.opened[node.id] = result.openedAt
-        if (node.status === 'done' && node.finishedAt) view.seen[node.id] = Math.max(view.seen[node.id] ?? 0, node.finishedAt)
-        saveView()
+        const completed = node.status === 'done' && node.finishedAt
+        if (completed) view.seen[node.id] = Math.max(view.seen[node.id] ?? 0, node.finishedAt)
+        const saved = saveView()
         render()
+        if (completed) reportViewed(saved)
       } else {
-        toast(result?.reason ?? t('无法定位该会话。', 'This session could not be opened.'))
+        toast((result?.reason ?? t('无法定位该会话。', 'This session could not be opened.')) + t(' 插件未标记，未同步。', ' Not marked or synced.'))
       }
     } catch {
-      if (!disposed) toast(t('Orca 跳转失败，等待后台更新后重试。', 'Try again after the board updates.'))
+      if (!disposed) toast(t('无法确认跳转。插件未标记，未同步。', 'Navigation unconfirmed. Not marked or synced.'))
     } finally {
       opening = false
       // Bot navigation may acknowledge focus before the desktop commits its
@@ -414,9 +421,7 @@ export function startPanel(document, {
     for (const id of ['filters', 'search-toggle', 'fold-all']) get(id).hidden = !snapshot
     get('recent').hidden = !snapshot || view.filter !== 'recent'
     get('range').hidden = get('recent').hidden || view.mode === 'opened'
-    const note = get('scope-note')
-    note.hidden = !snapshot || view.filter !== 'done'
-    text(note, t('按插件查看记录筛选。标为已查看不会改变 Orca 未读。', 'Based on plugin views. Marking viewed does not change Orca unread.'))
+    text(get('workspace-action'), t('工作区已读…', 'Workspace read…'))
     const buttonLabels = [['最近', 'Recent'], ['等你处理', 'Needs you'], ['运行中', 'Running'], ['等待中', 'Waiting'], ['已完成', 'Done']]
     const rangeLabels = [['1 小时', '1 hour'], ['今天', 'Today'], ['昨天起', '2 days'], ['7 天', '7 days']]
     const modeLabels = [['最近活跃', 'Recently active'], ['最近打开', 'Recently opened']]
@@ -439,7 +444,7 @@ export function startPanel(document, {
       const filter = button.dataset.filter
       const active = view.filter === filter
       const count = counts[filter]
-      button.disabled = !count && !active && filter !== 'recent'
+      button.disabled = !count && !active && filter !== 'recent' && filter !== 'done'
       button.classList.toggle('is-active', active)
       button.classList.toggle('has-value', count > 0)
       button.setAttribute('aria-pressed', String(active))
@@ -599,7 +604,7 @@ export function startPanel(document, {
   function change(update) {
     update()
     render()
-    saveView()
+    return saveView()
   }
   for (const button of filters) button.addEventListener('click', () => {
     if (view.tree) switchView()
@@ -617,9 +622,54 @@ export function startPanel(document, {
     view.theme = view.theme === 'dark' || (!view.theme && document.documentElement.classList.contains('dark')) ? 'light' : 'dark'
   }))
   get('unread').addEventListener('click', () => change(() => { view.unreadOnly = !view.unreadOnly }))
-  get('read-all').addEventListener('click', () => change(() => {
+  get('read-all').addEventListener('click', () => reportViewed(change(() => {
     for (const node of project(snapshot.roots, view, now()).unread) view.seen[node.id] = node.finishedAt
-  }))
+  })))
+
+  const workspaceAction = get('workspace-action')
+  const dialog = get('workspace-dialog')
+  const choice = get('workspace-choice')
+  const confirm = get('workspace-confirm')
+  const warn = () => {
+    confirm.disabled = !choice.value
+    const label = choice.value ? choice.selectedOptions[0].text + ' · ' : ''
+    text(get('workspace-warning'), label + t(
+      '清除整个工作区的 Orca 未读，可能包括筛选外会话、终端和刚到的消息。插件查看记录不变。',
+      'Clears unread for the whole workspace, including activity outside filters, terminals and possibly new messages. Plugin views stay unchanged.'))
+  }
+  choice.onchange = warn
+  get('workspace-cancel').onclick = () => dialog.close()
+  workspaceAction.onclick = async () => {
+    workspaceAction.disabled = true
+    try {
+      const options = await request('board.readChoices', {})
+      if (disposed || document.hidden || view.filter !== 'done') return
+      if (!options.length) return toast(t('未找到可核验的本机未读工作区。', 'No verified local unread workspace found.'))
+      text(get('workspace-title'), t('选择 Orca 工作区', 'Choose an Orca workspace'))
+      text(get('workspace-cancel'), t('取消', 'Cancel'))
+      text(confirm, t('清除整个工作区未读', 'Clear all workspace unread'))
+      choice.replaceChildren(new Option(t('请选择…', 'Select…'), ''), ...options.map(o => new Option(o.label, o.token)))
+      warn()
+      dialog.showModal()
+    } catch {
+      toast(t('无法读取工作区，未作更改。', 'Could not load workspaces. No changes.'))
+    } finally { workspaceAction.disabled = false }
+  }
+  confirm.onclick = async () => {
+    if (!dialog.open || !choice.value || document.hidden || disposed) return
+    dialog.close()
+    workspaceAction.disabled = true
+    let result
+    try { result = await request('board.readWorkspace', { token: choice.value }) }
+    catch { result = 'unknown' }
+    finally { workspaceAction.disabled = false }
+    const message = result === 'clear' ? t('Orca 工作区未读已清除。', 'Workspace unread cleared.')
+      : result === 'unavailable' ? t('无法复核工作区，未执行。', 'Could not verify workspace. Skipped.')
+      : result === 'changed' ? t('工作区或活动已变化，未执行。', 'Workspace or activity changed. Skipped.')
+      : result === 'unread' ? t('Orca 仍有未读，未重试。', 'Unread remains. Not retried.')
+      : t('无法确认 Orca 操作结果，未重试。', 'Orca result unconfirmed. Not retried.')
+    toast(message + t(' 插件记录不变。', ' Plugin views unchanged.'))
+  }
   const query = get('search-query')
   get('search-clear').addEventListener('click', () => {
     query.value = ''
@@ -666,6 +716,7 @@ export function startPanel(document, {
   }
   function visibilityChanged() {
     visibility++
+    if (document.hidden && dialog.open) dialog.close()
     const navigating = opening || Boolean(settleTimer)
     clearTimeout(settleTimer)
     settleTimer = undefined

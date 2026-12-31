@@ -1,6 +1,6 @@
 # 会话监控 · Agent Session Monitor
 
-> 本地开发版 v0.7.1，未发布。下方安装命令和图示对应公开版 v0.6.6。
+> 本地开发版 v0.7.2，未发布。下方安装命令和图示对应公开版 v0.6.6。
 
 在 Orca 右栏查看多个 Bot 和项目的会话进度，先处理需要你决定的事项，再沿依赖树查看任务交给了谁。
 
@@ -48,7 +48,7 @@ orca plugin install blueskyxi3/orca-agent-session-monitor@v0.6.6 --environment l
 
 ## 权限与隐私 · Permissions and privacy
 
-This trusted Worker runs with your user account’s system access. It uses `storage:own` for monitor state and `workspace:write` to open workspaces and focus terminals. It reads local session and avatar data and uses the Orca CLI for Bot chats and panel restoration. It opens `agent-session-domain.db` and `orchestration.db` strictly read-only for session metadata and handoffs. It sends no telemetry and uploads no session data. We will migrate these reads to public Host APIs when they cover the required fields.
+This trusted Worker runs with your user account’s system access. It uses `storage:own` for monitor state and `workspace:write` to open workspaces and focus terminals. It reads local session and avatar data and uses the Orca CLI for Bot chats and panel restoration. It opens `agent-session-domain.db` and `orchestration.db` strictly read-only for session metadata and handoffs. The separate workspace read action runs local `worktree set --read` only after you choose and confirm a whole workspace. It may clear new activity and items outside the filter. Session-level read sync is unavailable. It sends no telemetry and uploads no session data. We will migrate these reads to public Host APIs when they cover the required fields.
 
 本机 Orca 1.4.326 仅提供右侧插件面板贡献点。可信 Worker 读取本机 Orca CLI、Bot 头像文件和安装包中的 mascot WebP。上传图片按已知 Bot ID、配置版本和文件属性更新缓存。图片缺失时显示 Orca 的旧版 emoji 或名称首字符。头像适配在 macOS 验证，其他平台以及宿主打包路径变化时可回退为首字符。`workspace:write` 用于调用 `terminal.focus` 聚焦终端和 `workspace.open` 打开目标工作区。Bot 聊天和监控面板恢复使用官方 Orca CLI。同时安装本地版和社区版时不自动恢复面板，以免打开另一份插件。
 
@@ -70,6 +70,7 @@ This trusted Worker runs with your user account’s system access. It uses `stor
 - 右上角可切换中英文、选择深浅主题、搜索与按 Agent 筛选、全部展开或折叠。可直接定位已列出的 Bot 聊天与存活终端。项目和 Worker 等结构化聊天仅打开已核验的工作区，需手动选择聊天，不计入最近打开或插件已查看。无法定位的行显示原因。
 - 点击行内图标、文字或空白处定位，成功后高亮选中行。方向键左右收展子树，Enter 或空格激活按钮。
 - **已完成 → 完成后未查看**按插件开始记录以来的完成时间和查看记录筛选。成功定位聊天或终端后移出，再次完成会重新出现。「标为已查看」只更新当前筛选范围内的插件记录，不修改 Orca 未读。
+- **已完成 → 工作区已读…** 单独选择并确认一个本机工作区，才会调用 Orca CLI `worktree set --read`。它会清除整个工作区未读，可能涉及其他会话、终端、筛选外和刚到的消息，不修改插件查看记录。Orca 1.4.327 不提供按会话和消息位置精确同步的公开接口。
 - 选择「运行中」后，右上角可在默认列表和依赖树之间切换。依赖树从具体会话开始，只挂接有发起证据的目标聊天，保留必要的上级上下文。两种视角共享搜索和计数。图标外圈表示该会话自身运行，开启系统减少动效后静止显示。
 - 看板在工作区切换时被宿主隐藏，会尝试恢复一次。宿主仍可能短暂显示主页。
 

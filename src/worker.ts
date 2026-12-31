@@ -4,6 +4,7 @@ import { createAvatarReader } from './avatars.ts'
 import { buildBoard, buildSnapshot, createBoardMemory } from './board.ts'
 import { createLiveCollector, type Collector } from './collector.ts'
 import { readHandoffs } from './handoffs.ts'
+import { workspaceRead } from './workspace-read.ts'
 import { delta } from './delta.ts'
 import { createOrcaCliClient, openBotChat, execJson, resolveOrcaCli } from './orca-cli.ts'
 import { navigate, NO_TARGET, targetsFor, type Target } from './navigation.ts'
@@ -114,6 +115,10 @@ export async function restoreAfterSwitch(
 
 export default function activate(orca: OrcaWorkerApi): void {
   const cli = createOrcaCliClient()
+  const read = workspaceRead(cli, selector => execJson(resolveOrcaCli(),
+    ['worktree', 'set', '--worktree', selector, '--read', '--environment', 'local', '--json']))
+  orca.panels.handle('board.readChoices', () => read.choices())
+  orca.panels.handle('board.readWorkspace', input => read.confirm(input.token))
   const collector = createLiveCollector({
     cli,
     log: message => orca.log(message),
