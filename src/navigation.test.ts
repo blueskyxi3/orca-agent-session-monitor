@@ -151,3 +151,25 @@ test('an uncached Bot Home chat is opened only after an exact fresh match', asyn
   assert.equal(await navigate(target, read('chat-task-dev'), unexpected, unexpected, unexpected), false)
   assert.equal(await navigate(target, read(sessionId, sessionId), unexpected, unexpected, unexpected), false)
 })
+
+test('native chat navigation binds the exact session and workspace across visible statuses', async () => {
+  const workerStatuses = ['working', 'waiting', 'queued', 'done'] as const
+  const sessionStatuses = ['working', 'waiting', 'waiting_external', 'done'] as const
+  const workspace = 'verified-project'
+  const workers = workerStatuses.map(status => observedWorker(status, {
+    status, assigneeSessionId: 'worker-' + status, structuredWorkspace: workspace, terminalId: null,
+  }))
+  const sessionMeta = Object.fromEntries(sessionStatuses.map(status => {
+    const id = 'direct-' + status
+    return [id, observedSession(id, { status, structuredWorkspace: workspace, botId: null })]
+  }))
+  const absent = { run: async () => ({ agents: [] }) }
+  const unexpected = async (): Promise<never> => { throw new Error('unexpected fallback') }
+  const targets = targetsFor(makeObservation({ workers, sessionMeta }), true)
+  const expectExact = [...workerStatuses.map(status => ['worker:' + status, 'worker-' + status]),
+    ...sessionStatuses.map(status => ['session:direct-' + status, 'direct-' + status])]
+  for (const [row, exact] of expectExact) {
+    assert.equal(await navigate(targets.get(row)!, absent, unexpected, unexpected, unexpected,
+      async (id, worktree) => id === exact && worktree === workspace), true)
+  }
+})

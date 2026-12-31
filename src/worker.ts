@@ -129,13 +129,17 @@ export default function activate(orca: OrcaWorkerApi): void {
       save: value => orca.storage.set(WORKER_CACHE_KEY, value),
     },
   })
-  // Orca PR #70179 adds this worker method beyond the bundled 1.10 typings.
-  const focusChat = orca.host?.has('chat.focus') ? async (sessionId: string, worktreeId: string) => {
-    const host = orca.host as OrcaWorkerApi['host'] & {
-      call(method: 'chat.focus', params: { sessionId: string; reopenInWorkspace: string }): Promise<{ focused: boolean }>
-    }
-    return (await host.call('chat.focus', { sessionId, reopenInWorkspace: worktreeId })).focused === true
-  } : undefined
+  const host = orca.host as OrcaWorkerApi['host'] & {
+    call(method: 'agent.openChat', params: { orcaSessionId: string; workspaceId: string }): Promise<{ focused: boolean }>
+    call(method: 'chat.focus', params: { sessionId: string; reopenInWorkspace: string }): Promise<{ focused: boolean }>
+  }
+  const focusChat = host?.has('agent.openChat')
+    ? async (sessionId: string, worktreeId: string) =>
+        (await host.call('agent.openChat', { orcaSessionId: sessionId, workspaceId: worktreeId })).focused === true
+    : host?.has('chat.focus')
+      ? async (sessionId: string, worktreeId: string) =>
+          (await host.call('chat.focus', { sessionId, reopenInWorkspace: worktreeId })).focused === true
+      : undefined
   const monitor = createMonitor(collector, createAvatarReader(), readHandoffs, Boolean(focusChat))
   async function activeWorkspace() {
     const result = await cli.run('worktreePs') as { worktrees: { isActive: boolean; worktreeId: string }[] }

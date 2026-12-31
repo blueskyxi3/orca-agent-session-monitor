@@ -407,6 +407,39 @@ async function exercise() {
   panel.stop()
   delete document.hidden
   delete window.orca
+
+  document.body.innerHTML = initialMarkup
+  localStorage.removeItem('monitor.view.v1')
+  localStorage.removeItem('monitor.snapshot.v1')
+  const matrix = [
+    ['working', 'worker:running', 'working'],
+    ['waiting', 'worker:blocked', 'waiting'],
+    ['pending', 'worker:queued', 'queued'],
+    ['done', 'worker:finished', 'done'],
+    ['recent', 'worker:running', 'working'],
+  ]
+  const children = matrix.slice(0, 4).map(([, id, status]) => ({
+    ...node(id, status), ...(status === 'done' ? { finishedAt: at - 10 } : {}),
+  }))
+  boardRead = Promise.resolve(packet({ ok: true, snapshot: {
+    generatedAt: at, roots: [{ ...node('bot:matrix', 'done'),
+      children: [{ ...node('session:matrix-parent', 'done'), children }] }],
+  } }))
+  panel = start()
+  await tick()
+  for (const [view, target] of matrix) {
+    if (filter(view).ariaPressed !== 'true') filter(view).click()
+    if (!byId(target)) {
+      for (let depth = 0; depth < 3; depth++) {
+        for (const toggle of document.querySelectorAll('#rows .chev[aria-expanded=false]:not(:disabled)')) toggle.click()
+      }
+    }
+    const before = opened.length
+    byId(target).querySelector('.name').click()
+    await tick()
+    check(opened.length === before + 1 && opened.at(-1) === target, 'wrong Worker target in ' + view)
+  }
+  panel.stop()
 }
 
 const output = document.createElement('output')

@@ -14,7 +14,9 @@ export function targetsFor(observation: Observation, canFocusChat = false): Map<
     if (sessionId && session?.unlistedBotHomeChat && session.botId) {
       targets.set(key, { botId: session.botId, sessionId, verifyBotChat: true })
     } else if (!botId && sessionId && session?.structuredWorkspace) {
-      targets.set(key, { sessionId, structuredWorkspace: session.structuredWorkspace })
+      targets.set(key, canFocusChat
+        ? { nativeChat: true, sessionId, worktreeId: session.structuredWorkspace }
+        : { sessionId, structuredWorkspace: session.structuredWorkspace })
     } else if (botId || session?.terminalPane || terminalId) {
       targets.set(key, { botId, sessionId: sessionId ?? undefined, terminalId: terminalId ?? undefined, terminalPane: session?.terminalPane })
     }
